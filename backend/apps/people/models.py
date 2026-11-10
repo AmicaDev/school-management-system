@@ -9,12 +9,18 @@ class Gender(models.TextChoices):
     FEMALE = "F", "Female"
 
 
+class StudentSection(models.TextChoices):
+    DAY = "DAY", "Day"
+    BOARDING = "BOARDING", "Boarding"
+
+
 class Student(models.Model):
     index_no = models.CharField(max_length=30, unique=True, db_index=True)
     candidate_no = models.CharField(max_length=30, unique=True, null=True, blank=True)
     first_name = models.CharField(max_length=80)
     last_name = models.CharField(max_length=80)
     gender = models.CharField(max_length=1, choices=Gender.choices, db_index=True)
+    section = models.CharField(max_length=10, choices=StudentSection.choices, default=StudentSection.DAY, db_index=True)
     date_of_birth = models.DateField(null=True, blank=True)
     photo = models.ImageField(upload_to="students/", blank=True, validators=IMAGE_VALIDATORS)
     stream = models.ForeignKey(Stream, null=True, blank=True, on_delete=models.PROTECT, related_name="students")

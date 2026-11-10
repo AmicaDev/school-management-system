@@ -152,6 +152,22 @@ export function ReceiptModal({ paymentId, onClose, onReversed, canReverse = true
               <div><b>Student Name:</b> {data.student_name}</div>
               <div><b>Admission / Index:</b> {data.index_no}</div>
               <div><b>Class:</b> {data.class_name || '—'}</div>
+              <div>
+                <b>Section:</b>{' '}
+                <span
+                  style={{
+                    fontWeight: 'bold',
+                    padding: '2px 8px',
+                    borderRadius: 4,
+                    fontSize: 12,
+                    background: data.section === 'BOARDING' ? '#ede9fe' : '#e0f2fe',
+                    color: data.section === 'BOARDING' ? '#5b21b6' : '#0369a1',
+                    border: data.section === 'BOARDING' ? '1px solid #c4b5fd' : '1px solid #bae6fd'
+                  }}
+                >
+                  {data.section === 'BOARDING' ? '🛏️ BOARDING SECTION' : '☀️ DAY SECTION'}
+                </span>
+              </div>
               <div><b>Term & Year:</b> {data.term_name} ({data.year_name})</div>
               <div><b>Payer Name:</b> {data.payer_name} ({data.payer_type})</div>
               <div><b>Payer Phone:</b> {data.payer_phone || '—'}</div>
@@ -409,9 +425,11 @@ export function RecordPaymentPage() {
   const { terms, active } = useTerms()
   const [sp] = useSearchParams()
   const preStudentId = sp.get('student')
+  const preSection = sp.get('section')
 
   const [termId, setTermId] = useState(active?.id || null)
   const [studentId, setStudentId] = useState(preStudentId ? Number(preStudentId) : '')
+  const [section, setSection] = useState(preSection ? preSection.toUpperCase() : 'DAY')
   const [studentSearch, setStudentSearch] = useState('')
   const [selectedStudent, setSelectedStudent] = useState(null)
 
@@ -431,9 +449,9 @@ export function RecordPaymentPage() {
     if (active && !termId) setTermId(active.id)
   }, [active, termId])
 
-  // Fetch student balance statement when student + term are chosen
+  // Fetch student balance statement when student + term are chosen (reflects Day vs Boarding fees)
   const balanceFetch = useFetch(
-    studentId && termId ? `/finance/accounts/${studentId}/statement/?term=${termId}` : null
+    studentId && termId ? `/finance/accounts/${studentId}/statement/?term=${termId}&section=${section}` : null
   )
 
   useEffect(() => {
@@ -484,6 +502,7 @@ export function RecordPaymentPage() {
       const res = await api.post('/finance/payments/record-payment/', {
         student: Number(studentId),
         term: Number(termId),
+        section: section,
         amount: String(amount),
         payment_method: method,
         transaction_reference: reference,
@@ -568,6 +587,9 @@ export function RecordPaymentPage() {
                       const found = allStudents.find((s) => s.id === idNum)
                       if (found) {
                         setStudentSearch(`${found.full_name} (${found.index_no})`)
+                        if (found.section && !preSection) {
+                          setSection(found.section.toUpperCase())
+                        }
                       }
                     }}
                     required
@@ -575,12 +597,71 @@ export function RecordPaymentPage() {
                     <option value="">— Select a student ({filteredStudents.length} available) —</option>
                     {filteredStudents.map((s) => (
                       <option key={s.id} value={s.id}>
-                        {s.full_name} ({s.index_no}) {s.stream_label ? `· ${s.stream_label}` : ''}
+                        {s.full_name} ({s.index_no}) {s.stream_label ? `· ${s.stream_label}` : ''} {s.section ? `[${s.section}]` : ''}
                       </option>
                     ))}
                   </select>
                 </div>
               )}
+            </div>
+          </div>
+
+          {/* Step 1b: Section Selection - Day vs Boarding */}
+          <div className="field" style={{ background: '#f8fafc', padding: '12px 16px', borderRadius: 8, border: '1px solid var(--border)' }}>
+            <label style={{ fontWeight: 'bold', fontSize: 13, display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+              <span>Student Section (Day or Boarding) *</span>
+              <span className="muted" style={{ fontWeight: 'normal', fontSize: 12 }}>
+                Senior 1 to 6 Day and Boarding students pay different fee structures.
+              </span>
+            </label>
+            <div className="row wrap" style={{ gap: 14 }}>
+              <label
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  cursor: 'pointer',
+                  padding: '9px 18px',
+                  borderRadius: 8,
+                  border: section === 'DAY' ? '2px solid #0284c7' : '1px solid #cbd5e1',
+                  background: section === 'DAY' ? '#e0f2fe' : '#ffffff',
+                  color: section === 'DAY' ? '#0369a1' : 'inherit',
+                  fontWeight: section === 'DAY' ? 'bold' : 'normal'
+                }}
+              >
+                <input
+                  type="radio"
+                  name="record-section"
+                  value="DAY"
+                  checked={section === 'DAY'}
+                  onChange={(e) => setSection(e.target.value)}
+                />
+                <span style={{ fontSize: 13.5 }}>☀️ Day Section (Day Scholar)</span>
+              </label>
+
+              <label
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  cursor: 'pointer',
+                  padding: '9px 18px',
+                  borderRadius: 8,
+                  border: section === 'BOARDING' ? '2px solid #7c3aed' : '1px solid #cbd5e1',
+                  background: section === 'BOARDING' ? '#ede9fe' : '#ffffff',
+                  color: section === 'BOARDING' ? '#5b21b6' : 'inherit',
+                  fontWeight: section === 'BOARDING' ? 'bold' : 'normal'
+                }}
+              >
+                <input
+                  type="radio"
+                  name="record-section"
+                  value="BOARDING"
+                  checked={section === 'BOARDING'}
+                  onChange={(e) => setSection(e.target.value)}
+                />
+                <span style={{ fontSize: 13.5 }}>🛏️ Boarding Section (Resident Boarder)</span>
+              </label>
             </div>
           </div>
 
@@ -590,10 +671,25 @@ export function RecordPaymentPage() {
               <div className="row spread" style={{ alignItems: 'center' }}>
                 <div>
                   <h3 style={{ margin: 0 }}>{selectedStudent.student_name}</h3>
-                  <span className="muted">{selectedStudent.index_no} · {selectedStudent.class_name}</span>
+                  <div className="row" style={{ gap: 8, marginTop: 4, alignItems: 'center' }}>
+                    <span className="muted">{selectedStudent.index_no} · {selectedStudent.class_name}</span>
+                    <span
+                      style={{
+                        fontSize: 11,
+                        fontWeight: 'bold',
+                        padding: '2px 8px',
+                        borderRadius: 4,
+                        background: section === 'BOARDING' ? '#ede9fe' : '#e0f2fe',
+                        color: section === 'BOARDING' ? '#5b21b6' : '#0369a1',
+                        border: section === 'BOARDING' ? '1px solid #c4b5fd' : '1px solid #bae6fd'
+                      }}
+                    >
+                      {section === 'BOARDING' ? '🛏️ Boarding Fees Applied' : '☀️ Day Fees Applied'}
+                    </span>
+                  </div>
                 </div>
                 <div style={{ textAlign: 'right' }}>
-                  <small className="muted">Current Outstanding Balance</small>
+                  <small className="muted">Expected Fees: {fmtUGX(selectedStudent.expected_fees)} · Balance Due</small>
                   <h3 style={{ margin: 0, color: Number(selectedStudent.outstanding_balance) > 0 ? '#b00' : '#080' }}>
                     {fmtUGX(selectedStudent.outstanding_balance)}
                   </h3>
@@ -733,6 +829,7 @@ export function StudentAccountsPage() {
 
   const [termId, setTermId] = useState(active?.id || '')
   const [classId, setClassId] = useState('')
+  const [sectionFilter, setSectionFilter] = useState('')
   const [status, setStatus] = useState('')
   const [search, setSearch] = useState('')
 
@@ -761,9 +858,10 @@ export function StudentAccountsPage() {
   const params = useMemo(() => ({
     ...(termId ? { term: termId } : {}),
     ...(classId ? { school_class: classId } : {}),
+    ...(sectionFilter ? { section: sectionFilter } : {}),
     ...(status ? { status } : {}),
     ...(search ? { search } : {})
-  }), [termId, classId, status, search])
+  }), [termId, classId, sectionFilter, status, search])
 
   const { data, loading, error, reload } = useFetch(termId ? '/finance/accounts/' : null, params)
   const rows = data?.results || []
@@ -818,6 +916,18 @@ export function StudentAccountsPage() {
           <select
             className="input"
             style={{ width: 'auto' }}
+            value={sectionFilter}
+            onChange={(e) => setSectionFilter(e.target.value)}
+            aria-label="Section"
+          >
+            <option value="">All Sections</option>
+            <option value="DAY">☀️ Day Section</option>
+            <option value="BOARDING">🛏️ Boarding Section</option>
+          </select>
+
+          <select
+            className="input"
+            style={{ width: 'auto' }}
             value={status}
             onChange={(e) => setStatus(e.target.value)}
             aria-label="Payment Status"
@@ -861,6 +971,25 @@ export function StudentAccountsPage() {
                   </div>
                 )
               },
+              {
+                key: 'section',
+                label: 'Section',
+                render: (r) => (
+                  <span
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 'bold',
+                      padding: '2px 8px',
+                      borderRadius: 4,
+                      background: r.section === 'BOARDING' ? '#ede9fe' : '#e0f2fe',
+                      color: r.section === 'BOARDING' ? '#5b21b6' : '#0369a1',
+                      border: r.section === 'BOARDING' ? '1px solid #c4b5fd' : '1px solid #bae6fd'
+                    }}
+                  >
+                    {r.section === 'BOARDING' ? 'Boarding' : 'Day'}
+                  </span>
+                )
+              },
               { key: 'expected_fees', label: 'Expected Fees', render: (r) => fmtUGX(r.expected_fees) },
               { key: 'total_paid', label: 'Total Paid', render: (r) => <span style={{ color: '#080', fontWeight: 'bold' }}>{fmtUGX(r.total_paid)}</span> },
               {
@@ -883,7 +1012,7 @@ export function StudentAccountsPage() {
                 render: (r) => (
                   <div className="row" style={{ flexWrap: 'nowrap', gap: 6 }}>
                     <button className="btn sm" onClick={() => setStatementStudentId(r.student_id)}>Statement</button>
-                    <Link className="btn sm primary" to={`${paymentBase}?student=${r.student_id}`}>Pay</Link>
+                    <Link className="btn sm primary" to={`${paymentBase}?student=${r.student_id}&section=${r.section || 'DAY'}`}>Pay</Link>
                     {Number(r.outstanding_balance) > 0 && (
                       <button
                         className="btn sm warning"
@@ -1024,6 +1153,7 @@ export function ReceiptsHistoryPage() {
   const paymentBase = user?.role === 'ADMIN' ? '/admin/finance/payments/new' : '/bursar/payments/new'
   const { terms, active } = useTerms()
   const [termId, setTermId] = useState(active?.id || '')
+  const [sectionFilter, setSectionFilter] = useState('')
   const [search, setSearch] = useState('')
   const [method, setMethod] = useState('')
   const [status, setStatus] = useState('')
@@ -1035,10 +1165,11 @@ export function ReceiptsHistoryPage() {
 
   const params = useMemo(() => ({
     ...(termId ? { term: termId } : {}),
+    ...(sectionFilter ? { section: sectionFilter } : {}),
     ...(search ? { search } : {}),
     ...(method ? { payment_method: method } : {}),
     ...(status === 'reversed' ? { is_reversed: 'true' } : status === 'active' ? { is_reversed: 'false' } : {})
-  }), [termId, search, method, status])
+  }), [termId, sectionFilter, search, method, status])
 
   const { data, loading, error, reload } = useFetch('/finance/payments/', params)
   const rows = items(data)
@@ -1069,6 +1200,18 @@ export function ReceiptsHistoryPage() {
                 {t.name} ({t.year_name || t.year})
               </option>
             ))}
+          </select>
+
+          <select
+            className="input"
+            style={{ width: 'auto' }}
+            value={sectionFilter}
+            onChange={(e) => setSectionFilter(e.target.value)}
+            aria-label="Filter by Section"
+          >
+            <option value="">All Sections</option>
+            <option value="DAY">☀️ Day Section</option>
+            <option value="BOARDING">🛏️ Boarding Section</option>
           </select>
 
           <select
@@ -1132,6 +1275,25 @@ export function ReceiptsHistoryPage() {
                     <b>{r.student_name}</b>
                     <div className="muted" style={{ fontSize: 11 }}>{r.index_no} · {r.class_name}</div>
                   </div>
+                )
+              },
+              {
+                key: 'section',
+                label: 'Section',
+                render: (r) => (
+                  <span
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 'bold',
+                      padding: '2px 6px',
+                      borderRadius: 4,
+                      background: r.section === 'BOARDING' ? '#ede9fe' : '#e0f2fe',
+                      color: r.section === 'BOARDING' ? '#5b21b6' : '#0369a1',
+                      border: r.section === 'BOARDING' ? '1px solid #c4b5fd' : '1px solid #bae6fd'
+                    }}
+                  >
+                    {r.section === 'BOARDING' ? 'Boarding' : 'Day'}
+                  </span>
                 )
               },
               { key: 'payer_name', label: 'Payer', render: (r) => `${r.payer_name} (${r.payer_type})` },

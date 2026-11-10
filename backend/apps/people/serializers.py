@@ -54,7 +54,7 @@ class StudentSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Student
-        fields = ["id", "index_no", "candidate_no", "first_name", "last_name", "full_name", "gender", "date_of_birth", "photo", "stream",
+        fields = ["id", "index_no", "candidate_no", "first_name", "last_name", "full_name", "gender", "section", "date_of_birth", "photo", "stream",
                   "stream_label", "class_name", "parent_ids", "admission_date", "is_archived", "created_at", "updated_at"]
         read_only_fields = ["admission_date", "created_at", "updated_at", "is_archived"]
 
@@ -86,7 +86,7 @@ class StudentSerializer(serializers.ModelSerializer):
 class ParentStudentSerializer(StudentSerializer):
     """Reduced view for parents - no internal fields."""
     class Meta(StudentSerializer.Meta):
-        fields = ["id", "index_no", "candidate_no", "full_name", "gender", "date_of_birth", "photo", "stream_label", "class_name"]
+        fields = ["id", "index_no", "candidate_no", "full_name", "gender", "section", "date_of_birth", "photo", "stream_label", "class_name"]
 
 
 class _UserWriteMixin:

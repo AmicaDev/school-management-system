@@ -91,7 +91,7 @@ class FeePaymentSerializer(serializers.ModelSerializer):
         model = FeePayment
         fields = [
             "id", "receipt_no", "student", "student_name", "index_no", "class_name",
-            "academic_year", "year_name", "term", "term_name", "amount", "amount_in_words",
+            "section", "academic_year", "year_name", "term", "term_name", "amount", "amount_in_words",
             "payment_method", "transaction_reference", "payer_name", "payer_type", "payer_phone",
             "received_by", "received_by_name", "balance_before", "balance_after",
             "verification_code", "notes", "is_reversed", "reversal_reason",
@@ -114,6 +114,7 @@ class FeePaymentSerializer(serializers.ModelSerializer):
 class RecordPaymentSerializer(serializers.Serializer):
     student = serializers.IntegerField()
     term = serializers.IntegerField()
+    section = serializers.ChoiceField(choices=["DAY", "BOARDING"], default="DAY", required=False)
     amount = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=1)
     payment_method = serializers.ChoiceField(
         choices=["CASH", "BANK", "MOBILE_MONEY", "MTN_MOBILE_MONEY", "AIRTEL_MONEY", "OTHER"],

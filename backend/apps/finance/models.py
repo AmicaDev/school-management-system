@@ -104,6 +104,7 @@ class FeePayment(models.Model):
     student = models.ForeignKey(Student, on_delete=models.PROTECT, related_name="fee_payments")
     academic_year = models.ForeignKey(AcademicYear, on_delete=models.PROTECT, related_name="fee_payments")
     term = models.ForeignKey(Term, on_delete=models.PROTECT, related_name="fee_payments")
+    section = models.CharField(max_length=10, choices=[("DAY", "Day"), ("BOARDING", "Boarding")], default="DAY", db_index=True)
     amount = models.DecimalField(max_digits=12, decimal_places=2)
     payment_method = models.CharField(max_length=20, choices=PaymentMethod.choices, default=PaymentMethod.CASH)
     transaction_reference = models.CharField(max_length=100, blank=True)

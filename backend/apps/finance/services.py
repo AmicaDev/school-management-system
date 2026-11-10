@@ -72,15 +72,19 @@ def generate_receipt_number():
     return f"{prefix}{seq:05d}"
 
 
-def calculate_student_fee_balance(student, term=None):
+def calculate_student_fee_balance(student, term=None, section=None):
     """
     Computes a student's financial summary:
-      - expected_fees
+      - expected_fees (respects Day vs Boarding section)
       - adjustments (waivers, scholarships, surcharges)
       - total_paid
       - balance
       - breakdown per category
     """
+    active_section = (section or getattr(student, "section", "DAY") or "DAY").upper()
+    if active_section not in ("DAY", "BOARDING"):
+        active_section = "DAY"
+
     if not term:
         term = Term.objects.filter(is_active=True).first()
     if not term:
@@ -88,6 +92,7 @@ def calculate_student_fee_balance(student, term=None):
             "student_id": student.id,
             "student_name": student.full_name,
             "index_no": student.index_no,
+            "section": active_section,
             "class_name": student.stream.school_class.name if student.stream and student.stream.school_class else "",
             "expected_fees": Decimal("0.00"),
             "adjustments": Decimal("0.00"),
@@ -101,19 +106,24 @@ def calculate_student_fee_balance(student, term=None):
     school_class = student.stream.school_class if student.stream else None
     structures_qs = FeeStructure.objects.filter(academic_year=term.year, term=term)
     if school_class:
-        structures_qs = structures_qs.filter(school_class=school_class)
+        structures_qs = structures_qs.filter(
+            school_class=school_class,
+            section__in=["ALL", active_section]
+        )
     else:
         structures_qs = structures_qs.none()
 
     category_expected = {}
-    for st in structures_qs:
-        category_expected[st.category_id] = {
-            "category_id": st.category.id,
-            "category_name": st.category.name,
-            "code": st.category.code,
-            "expected": st.amount,
-            "paid": Decimal("0.00"),
-        }
+    for st in structures_qs.order_by("category_id", "-section"):
+        if st.category_id not in category_expected or st.section == active_section:
+            category_expected[st.category_id] = {
+                "category_id": st.category.id,
+                "category_name": st.category.name,
+                "code": st.category.code,
+                "section": st.section,
+                "expected": st.amount,
+                "paid": Decimal("0.00"),
+            }
 
     # Adjustments
     adjustments_qs = StudentFeeAdjustment.objects.filter(student=student, academic_year=term.year, term=term)
@@ -171,6 +181,7 @@ def calculate_student_fee_balance(student, term=None):
         "student_id": student.id,
         "student_name": student.full_name,
         "index_no": student.index_no,
+        "section": active_section,
         "class_name": school_class.name if school_class else "",
         "stream_name": student.stream.name if student.stream else "",
         "term_id": term.id,
@@ -187,7 +198,8 @@ def calculate_student_fee_balance(student, term=None):
 
 
 def record_payment_transaction(user, student_id, term_id, amount, payment_method, payer_name,
-                               payer_type="PARENT", payer_phone="", reference="", notes="", allocations=None):
+                               payer_type="PARENT", payer_phone="", reference="", notes="", allocations=None,
+                               section="DAY"):
     """
     Atomic creation of FeePayment, balance calculation before/after,
     allocations, audit logging, and parent notification.
@@ -195,10 +207,18 @@ def record_payment_transaction(user, student_id, term_id, amount, payment_method
     student = Student.objects.select_related("stream__school_class").get(pk=student_id)
     term = Term.objects.select_related("year").get(pk=term_id)
     amount_dec = Decimal(str(amount))
+    active_section = (section or getattr(student, "section", "DAY") or "DAY").upper()
+    if active_section not in ("DAY", "BOARDING"):
+        active_section = "DAY"
 
     with transaction.atomic():
-        # Current balance before payment
-        current = calculate_student_fee_balance(student, term)
+        # Keep student's profile section in sync if changed by bursar during payment
+        if hasattr(student, "section") and student.section != active_section:
+            student.section = active_section
+            student.save(update_fields=["section"])
+
+        # Current balance before payment for this section
+        current = calculate_student_fee_balance(student, term, section=active_section)
         bal_before = current["outstanding_balance"]
         bal_after = bal_before - amount_dec
 
@@ -211,6 +231,7 @@ def record_payment_transaction(user, student_id, term_id, amount, payment_method
             academic_year=term.year,
             term=term,
             amount=amount_dec,
+            section=active_section,
             payment_method=payment_method,
             transaction_reference=reference,
             payer_name=payer_name,
@@ -249,12 +270,12 @@ def record_payment_transaction(user, student_id, term_id, amount, payment_method
             type("Req", (), {"user": user, "META": {}})(),
             "FEE_PAYMENT",
             "finance",
-            f"Receipt {receipt_no}: UGX {amount_dec:,} for {student.full_name} ({student.index_no})"
+            f"Receipt {receipt_no}: UGX {amount_dec:,} for {student.full_name} ({student.index_no}) [{active_section}]"
         )
 
         # Notify parents
         msg_body = (
-            f"Payment of UGX {amount_dec:,} received for {student.full_name}. "
+            f"Payment of UGX {amount_dec:,} received for {student.full_name} ({active_section} section). "
             f"Receipt: {receipt_no}. Balance: UGX {bal_after:,}."
         )
         for parent in student.parents.all():

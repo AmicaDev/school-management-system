@@ -222,3 +222,50 @@ class FinanceTests(Base):
         r_rep = self.client.get("/api/v1/finance/reports/")
         self.assertEqual(r_rep.status_code, 403)
 
+    def test_day_and_boarding_fee_structures_and_payment_recording(self):
+        # Create separate fee structures for DAY vs BOARDING
+        cat_boarding = FeeCategory.objects.create(name="Boarding Fee", code="BRD")
+        FeeStructure.objects.create(
+            academic_year=self.term.year,
+            term=self.term,
+            school_class=self.stream.school_class,
+            section=SectionType.BOARDING,
+            category=cat_boarding,
+            amount=Decimal("400000.00"),
+            created_by=self.admin
+        )
+        # S1 student as DAY
+        bal_day = calculate_student_fee_balance(self.s1, self.term, section="DAY")
+        # Expected: 500k (tui) + 150k (meals) = 650k
+        self.assertEqual(bal_day["expected_fees"], Decimal("650000.00"))
+        self.assertEqual(bal_day["section"], "DAY")
+
+        # S1 student as BOARDING
+        bal_brd = calculate_student_fee_balance(self.s1, self.term, section="BOARDING")
+        # Expected: 500k (tui) + 150k (meals) + 400k (boarding) = 1,050,000.00
+        self.assertEqual(bal_brd["expected_fees"], Decimal("1050000.00"))
+        self.assertEqual(bal_brd["section"], "BOARDING")
+
+        # Bursar records payment choosing BOARDING section
+        self.client.force_authenticate(user=self.bursar)
+        payload = {
+            "student": self.s1.id,
+            "term": self.term.id,
+            "section": "BOARDING",
+            "amount": "500000.00",
+            "payment_method": "CASH",
+            "payer_name": "David Boarder Parent",
+            "payer_type": "PARENT",
+        }
+        r = self.client.post("/api/v1/finance/payments/record-payment/", payload, format="json")
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(r.data["section"], "BOARDING")
+        self.assertEqual(Decimal(str(r.data["balance_before"])), Decimal("1050000.00"))
+        self.assertEqual(Decimal(str(r.data["balance_after"])), Decimal("550000.00"))
+
+        # Verify receipt endpoint returns section
+        pay_id = r.data["id"]
+        r_rec = self.client.get(f"/api/v1/finance/payments/{pay_id}/receipt/")
+        self.assertEqual(r_rec.status_code, 200)
+        self.assertEqual(r_rec.data["section"], "BOARDING")
+

@@ -126,7 +126,8 @@ class FeePaymentViewSet(viewsets.ReadOnlyModelViewSet):
             payer_phone=d.get("payer_phone", ""),
             reference=d.get("transaction_reference", ""),
             notes=d.get("notes", ""),
-            allocations=d.get("allocations", [])
+            allocations=d.get("allocations", []),
+            section=d.get("section", "DAY")
         )
 
         return Response(FeePaymentSerializer(payment).data, status=status.HTTP_201_CREATED)
@@ -182,6 +183,7 @@ def student_fee_accounts(request):
     term_id = request.query_params.get("term")
     class_id = request.query_params.get("school_class")
     status_filter = request.query_params.get("status")
+    section_filter = request.query_params.get("section")
     search = request.query_params.get("search", "").strip().lower()
 
     term = Term.objects.filter(pk=term_id).first() if term_id else Term.objects.filter(is_active=True).first()
@@ -189,6 +191,8 @@ def student_fee_accounts(request):
 
     if class_id:
         students_qs = students_qs.filter(stream__school_class_id=class_id)
+    if section_filter:
+        students_qs = students_qs.filter(section=section_filter.upper())
     if search:
         from django.db.models import Q
         students_qs = students_qs.filter(
@@ -226,7 +230,8 @@ def student_fee_statement(request, student_id):
 
     term_id = request.query_params.get("term")
     term = Term.objects.filter(pk=term_id).first() if term_id else Term.objects.filter(is_active=True).first()
-    summary = calculate_student_fee_balance(student, term)
+    section = request.query_params.get("section")
+    summary = calculate_student_fee_balance(student, term, section=section)
 
     # Add parent contact details for authorized staff
     parents = list(student.parents.values("id", "first_name", "last_name", "phone", "email"))
@@ -306,6 +311,7 @@ def verify_receipt(request):
         "receipt_no": payment.receipt_no,
         "student_name": payment.student.full_name,
         "index_no": payment.student.index_no,
+        "section": getattr(payment, "section", "DAY"),
         "amount": payment.amount,
         "term": f"{payment.term.name} ({payment.academic_year.name})",
         "date": payment.created_at,
