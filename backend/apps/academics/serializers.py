@@ -134,3 +134,10 @@ class GradeBandSerializer(CleanedModelSerializer):
     class Meta:
         model = m.GradeBand
         fields = "__all__"
+
+
+class HeroSlideSerializer(CleanedModelSerializer):
+    class Meta:
+        model = m.HeroSlide
+        fields = ["id", "image", "eyebrow", "title", "lead", "order", "created_at"]
+        read_only_fields = ["created_at"]

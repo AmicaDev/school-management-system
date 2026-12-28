@@ -4,7 +4,8 @@ import { useFetch } from '../hooks/useFetch'
 import { useAuth } from '../contexts/AuthContext'
 import { dbAll, idbAvailable } from '../offline/db'
 import { discard, queued, retryFailed } from '../offline/queue'
-import { Alert, Badge, Empty, ErrorState, Modal, Skeleton, Table, fmtDateTime } from '../components/ui'
+import { Alert, Badge, ConfirmModal, Empty, ErrorState, Modal, Skeleton, Table, fmtDateTime } from '../components/ui'
+import { emitToast } from '../contexts/AppContext'
 import ResourcePage from './ResourcePage'
 import { R } from './resources'
 
@@ -143,19 +144,30 @@ export function DevAdminAccounts() {
     }
   }
 
-  const setActive = async (account, action) => {
-    const verb = action === 'deactivate' ? 'Deactivate' : 'Recover'
-    if (!window.confirm(`${verb} administrator "${account.username}"?`)) return
+  const [pendingAction, setPendingAction] = useState(null)
+
+  const setActive = (account, action) => {
+    setPendingAction({ account, action })
+  }
+
+  const executeSetActive = async () => {
+    if (!pendingAction) return
+    const { account, action } = pendingAction
     setBusy(true)
     setNotice({ kind: 'info', text: '' })
     try {
       await api.post(`/developer/admin-accounts/${account.id}/${action}/`)
-      setNotice({ kind: 'success', text: `Administrator "${account.username}" ${action === 'deactivate' ? 'deactivated' : 'recovered'}.` })
+      const msg = `Administrator "${account.username}" ${action === 'deactivate' ? 'deactivated' : 'recovered'}.`
+      setNotice({ kind: 'success', text: msg })
+      emitToast(msg, 'success')
       setRefresh((value) => value + 1)
     } catch (error) {
-      setNotice({ kind: 'error', text: errorMessage(error) })
+      const msg = errorMessage(error)
+      setNotice({ kind: 'error', text: msg })
+      emitToast(msg, 'error')
     } finally {
       setBusy(false)
+      setPendingAction(null)
     }
   }
 
@@ -190,6 +202,17 @@ export function DevAdminAccounts() {
       <div className="field"><label htmlFor="dev-admin-password">Temporary password</label><input id="dev-admin-password" type="password" className="input" autoComplete="new-password" required value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} /><small className="muted">The server validates and hashes the password. It is never shown again.</small></div>
       <button className="btn primary" disabled={busy}>{busy ? 'Saving…' : 'Create administrator'}</button>
     </form>
+    {pendingAction && (
+      <ConfirmModal
+        title={`${pendingAction.action === 'deactivate' ? 'Deactivate' : 'Recover'} Administrator`}
+        message={`${pendingAction.action === 'deactivate' ? 'Deactivate' : 'Recover'} administrator "${pendingAction.account.username}"?`}
+        confirmLabel={pendingAction.action === 'deactivate' ? 'Deactivate' : 'Recover'}
+        danger={pendingAction.action === 'deactivate'}
+        busy={busy}
+        onConfirm={executeSetActive}
+        onClose={() => setPendingAction(null)}
+      />
+    )}
   </div>
 }
 
@@ -211,6 +234,7 @@ export function DevApi() {
 
 export function DevPwa() {
   const [info, setInfo] = useState(null)
+  const [confirmClear, setConfirmClear] = useState(false)
   const refresh = useCallback(async () => {
     const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null
     const keys = window.caches ? await caches.keys() : []
@@ -223,14 +247,30 @@ export function DevPwa() {
   if (!info) return <Skeleton />
   return <div className="stack"><section className="panel"><h2>Service worker</h2><KV rows={[['Registered', ok(!!info.reg)], ['Scope', info.reg?.scope || '—'], ['State', info.reg?.active?.state || '—'], ['Update waiting', info.reg?.waiting ? 'Yes' : 'No'], ['Installed (standalone)', info.standalone ? 'Yes' : 'No']]} />
     <button className="btn" style={{ marginTop: 12 }} onClick={async () => { await info.reg?.update(); refresh() }}>Check for update</button></section>
-    <section className="panel"><h2>Cache</h2>{Object.keys(info.sizes).length ? <Table columns={[{ key: 'k', label: 'Cache' }, { key: 'n', label: 'Entries' }]} rows={Object.entries(info.sizes).map(([k, n]) => ({ id: k, k, n }))} /> : <Empty title="No caches yet" />}
-      <button className="btn danger" style={{ marginTop: 12 }} onClick={async () => { if (confirm('Clear all caches on this device?')) { for (const k of await caches.keys()) await caches.delete(k); refresh() } }}>Clear caches on this device</button></section>
-    <section className="panel"><h2>Manifest</h2>{info.manifest ? <KV rows={[['Name', info.manifest.name], ['Display', info.manifest.display], ['Icons', info.manifest.icons?.length], ['Start URL', info.manifest.start_url]]} /> : <Alert>Manifest could not be loaded.</Alert>}</section></div>
+      <section className="panel"><h2>Cache</h2>{Object.keys(info.sizes).length ? <Table columns={[{ key: 'k', label: 'Cache' }, { key: 'n', label: 'Entries' }]} rows={Object.entries(info.sizes).map(([k, n]) => ({ id: k, k, n }))} /> : <Empty title="No caches yet" />}
+        <button className="btn danger" style={{ marginTop: 12 }} onClick={() => setConfirmClear(true)}>Clear caches on this device</button></section>
+      <section className="panel"><h2>Manifest</h2>{info.manifest ? <KV rows={[['Name', info.manifest.name], ['Display', info.manifest.display], ['Icons', info.manifest.icons?.length], ['Start URL', info.manifest.start_url]]} /> : <Alert>Manifest could not be loaded.</Alert>}</section>
+      {confirmClear && (
+        <ConfirmModal
+          title="Clear device caches"
+          message="Clear all caches stored on this device?"
+          confirmLabel="Clear caches"
+          danger
+          onConfirm={async () => {
+            for (const k of await caches.keys()) await caches.delete(k)
+            setConfirmClear(false)
+            emitToast('Device caches cleared.', 'success')
+            refresh()
+          }}
+          onClose={() => setConfirmClear(false)}
+        />
+      )}</div>
 }
 
 export function DevSync() {
   const srv = useFetch('/developer/sync/')
   const [local, setLocal] = useState([])
+  const [discardId, setDiscardId] = useState(null)
   const load = useCallback(() => queued().then(setLocal), [])
   useEffect(() => { load() }, [load])
   return <div className="stack">
@@ -238,7 +278,22 @@ export function DevSync() {
       <h3 style={{ marginTop: 16 }}>Recent transactions</h3><Table columns={[{ key: 'created_at', label: 'When', render: (r) => fmtDateTime(r.created_at) }, { key: 'kind', label: 'Kind' }, { key: 'status', label: 'Status' }, { key: 'client_txn_id', label: 'Transaction ID' }]} rows={srv.data.recent.map((r) => ({ ...r, id: r.client_txn_id }))} /></>}</section>
     <section className="panel"><div className="panel-head"><h2>This device's queue</h2><button className="btn" onClick={async () => { await retryFailed(); load() }}>Retry failed</button></div>
       {!local.length ? <Empty title="Queue is empty" /> : <Table columns={[{ key: 'kind', label: 'Kind' }, { key: 'label', label: 'Label' }, { key: 'state', label: 'State', render: (r) => <Badge value={r.state === 'failed' ? 'FAIL' : 'WARNING'}>{r.state}</Badge> }, { key: 'error', label: 'Error' }, { key: 'id', label: 'Transaction ID' },
-        { key: 'x', label: '', render: (r) => <button className="btn sm danger" onClick={async () => { if (confirm('Discard this unsent operation? The data will be lost.')) { await discard(r.id); load() } }}>Discard</button> }]} rows={local} />}</section></div>
+        { key: 'x', label: '', render: (r) => <button className="btn sm danger" onClick={() => setDiscardId(r.id)}>Discard</button> }]} rows={local} />}</section>
+    {discardId && (
+      <ConfirmModal
+        title="Discard queued operation"
+        message="Discard this unsent operation? The data will be lost."
+        confirmLabel="Discard"
+        danger
+        onConfirm={async () => {
+          await discard(discardId)
+          setDiscardId(null)
+          emitToast('Queued operation discarded.', 'info')
+          load()
+        }}
+        onClose={() => setDiscardId(null)}
+      />
+    )}</div>
 }
 
 export function DevMaintenance() {

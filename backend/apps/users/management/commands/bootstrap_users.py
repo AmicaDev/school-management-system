@@ -8,7 +8,7 @@ from apps.users.models import User
 
 
 class Command(BaseCommand):
-    help = ("Create the first ADMIN / DEVELOPER account from environment variables (for hosts without a shell, e.g. free Render). "
+    help = ("Create the first ADMIN / DEVELOPER account from environment variables (for managed hosts without a shell). "
             "Variables: BOOTSTRAP_ADMIN_USERNAME/EMAIL/PASSWORD and BOOTSTRAP_DEVELOPER_USERNAME/EMAIL/PASSWORD. "
             "Existing usernames are never touched. Remove the variables after the first successful start.")
 

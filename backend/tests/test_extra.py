@@ -162,14 +162,13 @@ class BootstrapTests(Base):
         from django.core.management.base import CommandError
         from django.test import override_settings
 
-        with patch.dict("os.environ", {"RENDER_EXTERNAL_HOSTNAME": "school-api.onrender.com"}):
-            with override_settings(
-                DEBUG=False,
-                ENVIRONMENT="production",
-                DATABASES={"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"}},
-            ):
-                with self.assertRaisesMessage(CommandError, "not PostgreSQL"):
-                    call_command("recover_production_admin", username="admin", confirm_production=True)
+        with override_settings(
+            DEBUG=False,
+            ENVIRONMENT="production",
+            DATABASES={"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"}},
+        ):
+            with self.assertRaisesMessage(CommandError, "not PostgreSQL"):
+                call_command("recover_production_admin", username="admin", confirm_production=True)
 
     def test_bootstrap_creates_missing_accounts_only(self):
         import os
@@ -261,4 +260,74 @@ class Phase3AdminImprovementTests(Base):
         sub_rows = r.data[0]["report"]["subjects"]
         if sub_rows:
             self.assertIn("teacher_initials", sub_rows[0])
+
+
+class HeroSlideTests(Base):
+    def _make_png(self, name="slide.png"):
+        from PIL import Image
+        buf = io.BytesIO()
+        Image.new("RGB", (4, 4), color=(16, 37, 59)).save(buf, format="PNG")
+        return SimpleUploadedFile(name, buf.getvalue(), content_type="image/png")
+
+    def test_public_can_list_slides(self):
+        r = self.client.get("/api/v1/academics/hero-slides/")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data, [])
+
+    def test_non_admin_cannot_add_or_delete_slide(self):
+        from apps.academics.models import HeroSlide
+        slide = HeroSlide.objects.create(image=self._make_png("existing.png"), title="Existing")
+        try:
+            self.login("t1")
+            r = self.client.post(
+                "/api/v1/academics/hero-slides/",
+                {"image": self._make_png(), "title": "Unauthorized"},
+                format="multipart",
+            )
+            self.assertEqual(r.status_code, 403)
+            r_del = self.client.delete(f"/api/v1/academics/hero-slides/{slide.id}/")
+            self.assertEqual(r_del.status_code, 403)
+        finally:
+            if slide.image:
+                slide.image.delete(save=False)
+
+    def test_admin_max_six_slides_enforced(self):
+        from apps.academics.models import HeroSlide
+        self.login("adm")
+        created_ids = []
+        for i in range(6):
+            r = self.client.post(
+                "/api/v1/academics/hero-slides/",
+                {"image": self._make_png(f"s{i}.png"), "title": f"Slide {i + 1}", "order": i},
+                format="multipart",
+            )
+            self.assertEqual(r.status_code, 201, r.content)
+            created_ids.append(r.data["id"])
+
+        self.assertEqual(HeroSlide.objects.count(), 6)
+
+        # 7th slide must be rejected
+        r7 = self.client.post(
+            "/api/v1/academics/hero-slides/",
+            {"image": self._make_png("s7.png"), "title": "Slide 7"},
+            format="multipart",
+        )
+        self.assertEqual(r7.status_code, 400)
+        self.assertIn("6", str(r7.data))
+
+        # Deleting one allows adding a new slide
+        r_del = self.client.delete(f"/api/v1/academics/hero-slides/{created_ids[0]}/")
+        self.assertEqual(r_del.status_code, 204)
+        r_new = self.client.post(
+            "/api/v1/academics/hero-slides/",
+            {"image": self._make_png("s_new.png"), "title": "Replacement"},
+            format="multipart",
+        )
+        self.assertEqual(r_new.status_code, 201, r_new.content)
+        self.assertEqual(HeroSlide.objects.count(), 6)
+
+        # Clean up uploaded test files
+        for slide in HeroSlide.objects.all():
+            if slide.image:
+                slide.image.delete(save=False)
 

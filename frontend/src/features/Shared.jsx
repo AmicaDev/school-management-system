@@ -6,7 +6,8 @@ import { useFetch } from '../hooks/useFetch'
 import { useAuth } from '../contexts/AuthContext'
 import { useApp } from '../contexts/AppContext'
 import { enqueue } from '../offline/queue'
-import { Alert, Badge, Empty, ErrorState, Skeleton, Table, Tabs, fmtDate, fmtDateTime } from '../components/ui'
+import { emitToast } from '../contexts/AppContext'
+import { Alert, Badge, ConfirmModal, Empty, ErrorState, OverflowMenu, Skeleton, Table, Tabs, fmtDate, fmtDateTime } from '../components/ui'
 import ResourcePage from './ResourcePage'
 import { R } from './resources'
 import { getNotificationPermission, isNotificationSupported, requestNotificationPermission } from '../services/notifications.js'
@@ -87,7 +88,7 @@ export function StudentProfile() {
         {tab === 'Parent/Guardian' && (user.role === 'ADMIN' ? <ParentList ids={s.parent_ids} /> : <Empty title="Guardian details are managed by the school office" />)}
         {tab === 'Attendance' && (att.loading ? <Skeleton /> : att.error ? <ErrorState message={att.error} onRetry={att.reload} /> : <Table columns={[{ key: 'date', label: 'Date', render: (r) => fmtDate(r.date) }, { key: 'status', label: 'Status', render: (r) => <Badge value={r.status} /> }]} rows={items(att.data)} />)}
         {tab === 'Results' && <div className="stack"><div className="row"><TermSelect terms={terms} value={termId} onChange={setTermId} />
-          <button className="btn" disabled={!termId || !!dl} onClick={async () => { setDl('…'); try { await downloadFile(`/reports/report-card/${id}/${termId}/`, `report-card-${s.index_no}.pdf`) } catch (e) { alert(errorMessage(e)) } setDl('') }}>{dl ? 'Preparing…' : '⬇ Report card (PDF)'}</button></div>
+          <button className="btn" disabled={!termId || !!dl} onClick={async () => { setDl('…'); try { await downloadFile(`/reports/report-card/${id}/${termId}/`, `report-card-${s.index_no}.pdf`); emitToast('Report card downloaded.', 'success') } catch (e) { emitToast(errorMessage(e), 'error') } setDl('') }}>{dl ? 'Preparing…' : '⬇ Report card (PDF)'}</button></div>
           <SubjectResults studentId={id} termId={termId} /></div>}
         {tab === 'Assignments' && (assess.loading ? <Skeleton /> : assess.error ? <ErrorState message={assess.error} onRetry={assess.reload} /> : !items(assess.data).length ? <Empty title="No assignments recorded" /> :
           <Table columns={[{ key: 'title', label: 'Assignment', render: (r) => r.title || 'Assignment' }, { key: 'score', label: 'Marks', render: (r) => `${r.score} / ${r.max_score}` }, { key: 'percent', label: '%' }]} rows={items(assess.data)} />)}
@@ -208,7 +209,7 @@ export function ClassResults({ downloads = true }) {
       render: (r) => (
         <button className="btn sm" disabled={busy === r.id} onClick={async () => {
           setBusy(r.id)
-          try { await downloadFile(`/reports/report-card/${r.id}/${termId}/`, `report-card-${r.index_no}.pdf`) } catch (e) { alert(errorMessage(e)) }
+          try { await downloadFile(`/reports/report-card/${r.id}/${termId}/`, `report-card-${r.index_no}.pdf`); emitToast('Report card downloaded.', 'success') } catch (e) { emitToast(errorMessage(e), 'error') }
           setBusy(null)
         }}>
           {busy === r.id ? '…' : 'Report card PDF'}
@@ -331,6 +332,15 @@ export function ClassResults({ downloads = true }) {
             <button type="button" className={`btn sm${viewMode === 'detailed' ? ' primary' : ''}`} onClick={() => setViewMode('detailed')}>Teacher Marks</button>
             <button type="button" className={`btn sm${viewMode === 'summary' ? ' primary' : ''}`} onClick={() => setViewMode('summary')}>Class Summary</button>
           </div>
+          <OverflowMenu
+            ariaLabel="Results actions"
+            items={[
+              { label: 'Teacher marks view', icon: viewMode === 'detailed' ? '✓' : '○', onClick: () => setViewMode('detailed') },
+              { label: 'Class summary view', icon: viewMode === 'summary' ? '✓' : '○', onClick: () => setViewMode('summary') },
+              { divider: true },
+              { label: 'Refresh results', icon: '↻', onClick: res.reload },
+            ]}
+          />
         </div>
       </div>
       {downloads && stream && termId && <BatchCards stream={stream} termId={termId} />}
@@ -413,15 +423,14 @@ export function NotificationsPage() {
           <p className="muted">School announcements, fee receipts, academic progress, and alerts.</p>
         </div>
         <div className="row" style={{ gap: 8 }}>
-          {isNotificationSupported() && notifPerm === 'default' && (
-            <button className="btn sm" type="button" onClick={handleEnablePush}>
-              Enable Browser Alerts
-            </button>
-          )}
-          {isNotificationSupported() && notifPerm === 'granted' && (
-            <span className="badge success">Alerts Active</span>
-          )}
-          <button className="btn sm" onClick={all}>Mark all as read</button>
+          <span className="badge success">In-App Alerts Active</span>
+          <OverflowMenu
+            ariaLabel="Notification actions"
+            items={[
+              { label: 'Mark all as read', icon: '✓', onClick: all },
+              { label: 'Refresh notifications', icon: '↻', onClick: reload },
+            ]}
+          />
         </div>
       </div>
 
@@ -593,6 +602,7 @@ export function Enquiries() {
   const [compose, setCompose] = useState(false)
   const [form, setForm] = useState({ subject: '', body: '', student: '' })
   const [msg, setMsg] = useState({ kind: 'info', text: '' })
+  const [confirmEnqAction, setConfirmEnqAction] = useState(null) // 'delete' | 'close' | null
   const kids = useFetch(user.role === 'PARENT' ? '/students/' : null)
   const current = items(list.data).find((e) => e.id === openId)
   useEffect(() => {
@@ -631,13 +641,36 @@ export function Enquiries() {
       list.reload()
     } catch (e) { setMsg({ kind: 'error', text: errorMessage(e) }) }
   }
-  const deleteSelected = async () => {
-    if (!current || !selectedMessages.length || !window.confirm('Permanently delete the selected message(s) for both participants?')) return
+  const deleteSelected = () => {
+    if (!current || !selectedMessages.length) return
+    setConfirmEnqAction('delete')
+  }
+  const executeDeleteSelected = async () => {
+    if (!current || !selectedMessages.length) return
     try {
       await api.post(`/enquiries/${current.id}/delete_messages/`, { message_ids: selectedMessages })
       setSelectedMessages([])
+      setConfirmEnqAction(null)
+      emitToast('Selected messages deleted.', 'success')
       list.reload()
-    } catch (e) { setMsg({ kind: 'error', text: errorMessage(e) }) }
+    } catch (e) {
+      setConfirmEnqAction(null)
+      setMsg({ kind: 'error', text: errorMessage(e) })
+      emitToast(errorMessage(e), 'error')
+    }
+  }
+  const executeCloseEnquiry = async () => {
+    if (!current) return
+    try {
+      await api.post(`/enquiries/${current.id}/close/`)
+      setConfirmEnqAction(null)
+      emitToast('Conversation closed.', 'info')
+      list.reload()
+    } catch (e) {
+      setConfirmEnqAction(null)
+      setMsg({ kind: 'error', text: errorMessage(e) })
+      emitToast(errorMessage(e), 'error')
+    }
   }
   return (
     <div className="grid cols-2" style={{ alignItems: 'start' }}>
@@ -660,7 +693,7 @@ export function Enquiries() {
       <section className="panel">
         {!current ? <Empty title="Select an enquiry to read the conversation" /> : <>
           <div className="panel-head"><div><h2>{current.subject}</h2>{current.student_name && <small className="muted">{current.student_name} · Index {current.student_index_no}</small>}</div>
-            <div className="row">{user.role === 'ADMIN' && <button className="btn sm" onClick={() => window.confirm('Close this conversation?') && api.post(`/enquiries/${current.id}/close/`).then(list.reload).catch((e) => setMsg({ kind: 'error', text: errorMessage(e) }))}>Close</button>}
+            <div className="row">{user.role === 'ADMIN' && <button className="btn sm" onClick={() => setConfirmEnqAction('close')}>Close</button>}
               <button className="btn sm" onClick={archive}>{archivedView ? 'Restore' : 'Archive for me'}</button></div></div>
           {user.role !== 'PARENT' && <div className="row" style={{ alignItems: 'center', padding: 12, borderBottom: '1px solid var(--border)' }}>
             {current.parent_photo ? <img src={mediaUrl(current.parent_photo)} alt="" style={{ width: 46, height: 46, borderRadius: '50%', objectFit: 'cover' }} /> : <span className="avatar">{current.parent_name?.slice(0, 1) || 'P'}</span>}
@@ -678,6 +711,25 @@ export function Enquiries() {
           })}
           {!archivedView && current.status !== 'CLOSED' && <div className="row" style={{ marginTop: 12 }}><textarea className="input" rows={2} style={{ flex: 1 }} placeholder="Write a reply…" value={reply} onChange={(e) => setReply(e.target.value)} aria-label="Reply" /><button className="btn primary" onClick={sendReply}>Reply</button></div>}</>}
       </section>
+      {confirmEnqAction === 'delete' && (
+        <ConfirmModal
+          title="Delete messages"
+          message="Permanently delete the selected message(s) for both participants?"
+          confirmLabel="Delete"
+          danger
+          onConfirm={executeDeleteSelected}
+          onClose={() => setConfirmEnqAction(null)}
+        />
+      )}
+      {confirmEnqAction === 'close' && (
+        <ConfirmModal
+          title="Close conversation"
+          message="Close this enquiry conversation?"
+          confirmLabel="Close conversation"
+          onConfirm={executeCloseEnquiry}
+          onClose={() => setConfirmEnqAction(null)}
+        />
+      )}
     </div>
   )
 }

@@ -3,7 +3,7 @@
 Django + DRF + PostgreSQL backend · React + Vite + pure-CSS frontend · installable PWA with an offline sync queue.
 Roles: **ADMIN**, **TEACHER**, **PARENT**, **DEVELOPER** (a separate `/developer` console). No paid APIs, no payment module.
 
-**Deploying?** → [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) (GitHub → Vercel for the frontend, Render/Docker for the API).
+**Deploying?** → [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) (GitHub → Vercel for the frontend, Supabase for PostgreSQL & Storage + Docker/backend host for the Django API).
 
 > **Verification status — please read.** Frontend tests (3 passed) and the production build passed in the current Windows environment. Python syntax compilation passed. Backend Django checks, migration consistency checks, and backend tests could not run because required packages (including Celery) are missing; installing `backend/requirements.txt` also failed because the configured package index did not provide the dependencies. Run the backend checks and tests in the CI workflow or an environment with the backend requirements installed before production deployment.
 
@@ -24,7 +24,7 @@ Roles: **ADMIN**, **TEACHER**, **PARENT**, **DEVELOPER** (a separate `/developer
 ```
 backend/    Django project (config/) + apps: users, academics, people, attendance, results, timetable, comms, audit, reports, analytics, developer
 frontend/   Vite React app (vercel.json included)
-docker/  docker-compose.yml  docker-compose.prod.yml  render.yaml  .github/workflows/ci.yml  docs/
+docker/  supabase/  docker-compose.yml  docker-compose.prod.yml  .github/workflows/ci.yml  docs/
 ```
 Results maths (`apps/results/services.py`): each exam type's percentage = mean of its assessments; subject mark = weighted mean (ExamType.weight) of the types that have data;
 grade/remark from the admin-configured bands; average = mean of subject marks; position ranks classmates by average.
@@ -79,7 +79,7 @@ In PowerShell, copy the root example with `Copy-Item .env.example .env`, set `DA
 
 ## Configuration
 See the root `.env.example` for Docker Compose, `backend/.env.example` for local Django, and `frontend/.env.example` (`VITE_API_BASE_URL`; local development only). Production Vercel builds use the same-origin API and media rewrites.
-`DATABASE_URL` is supported for hosted PostgreSQL. The developer administrator management API is enabled only on the production Render backend connected to its `school_db` PostgreSQL database; it cannot modify local or Codespaces databases. Without `REDIS_URL`, tasks run inline and the cache is per-process.
+`SUPABASE_DB_URL` (or `DATABASE_URL`) is supported for Supabase PostgreSQL (SSL and transaction pooler compatibility are enabled automatically for Supabase hosts). The developer administrator management API is enabled only in production (`DJANGO_DEBUG=False`, `DJANGO_ENVIRONMENT=production`) connected to a Supabase PostgreSQL host; it cannot modify local or development databases. Without `REDIS_URL`, tasks run inline and the cache is per-process.
 
 ## Known limitations
 - Migrations are committed under each model-bearing app's `migrations/` directory; deployments must apply them with `migrate`.
@@ -93,7 +93,7 @@ See the root `.env.example` for Docker Compose, `backend/.env.example` for local
 | `DJANGO_SECRET_KEY must be set` | Set it in `backend/.env` or use `DJANGO_DEBUG=True` locally. |
 | `relation "users_user" does not exist` | `makemigrations` then `migrate`. |
 | Direct API client has a browser CORS error | Add the frontend origin to `CORS_ALLOWED_ORIGINS` (and `CSRF_TRUSTED_ORIGINS`), no trailing slash. Vercel production should use the committed same-origin rewrites. |
-| Vercel login request times out | Check that Vercel has deployed the `/api/v1/*` rewrite and that the Render API has started; Render Free services can take time to wake. Production builds ignore `VITE_API_BASE_URL` and use the proxy. |
+| Vercel login request times out | Check that `frontend/vercel.json` (and root `vercel.json`) proxy `/api/v1/*` and `/media/*` to your active backend URL and that the backend can connect to Supabase PostgreSQL (`SUPABASE_DB_URL` / `DATABASE_URL`). Production builds use the same-origin proxy. |
 | 503 "maintenance" | Developer console → Maintenance → disable. |
 | Service worker stuck on old version | Bump `VERSION` in `frontend/public/sw.js`; hard-reload once. |
 | Celery "No worker" | Expected without Redis (tasks run inline). Otherwise start Redis and `celery -A config worker`. |

@@ -1,5 +1,4 @@
 import getpass
-import os
 from datetime import timedelta
 
 from django.conf import settings
@@ -13,7 +12,7 @@ from apps.users.models import User
 
 
 class Command(BaseCommand):
-    help = "Create or recover an ADMIN superuser on the Render production PostgreSQL database."
+    help = "Create or recover an ADMIN superuser on the Supabase production PostgreSQL database."
 
     def add_arguments(self, parser):
         parser.add_argument("--username", required=True)
@@ -24,12 +23,13 @@ class Command(BaseCommand):
         database = settings.DATABASES["default"]
         if not options["confirm_production"]:
             raise CommandError("Pass --confirm-production to confirm this production operation.")
-        if settings.DEBUG or settings.ENVIRONMENT.lower() != "production" or not os.environ.get("RENDER_EXTERNAL_HOSTNAME"):
+        if settings.DEBUG or settings.ENVIRONMENT.lower() != "production":
             raise CommandError("Set DJANGO_DEBUG=False and DJANGO_ENVIRONMENT=production.")
         if database["ENGINE"] != "django.db.backends.postgresql":
             raise CommandError("Refusing to run: the configured database is not PostgreSQL.")
-        if not database.get("HOST", "").lower().endswith(".render.com") or database.get("NAME") != "school_db":
-            raise CommandError("Refusing to run: configure the Render external URL for the school_db database.")
+        host = database.get("HOST", "").lower()
+        if not (host.endswith(".supabase.co") or host.endswith(".supabase.com")):
+            raise CommandError("Refusing to run: configure your Supabase PostgreSQL connection string (SUPABASE_DB_URL or DATABASE_URL).")
 
         username = options["username"].strip()
         if not username:

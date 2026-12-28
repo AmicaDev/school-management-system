@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { api, downloadFile, errorMessage, items, mediaUrl } from '../services/api'
 import { useFetch } from '../hooks/useFetch'
-import { useApp } from '../contexts/AppContext'
-import { Alert, Empty, ErrorState, Skeleton } from '../components/ui'
+import { useApp, emitToast } from '../contexts/AppContext'
+import { Alert, Empty, ErrorState, MobileHeaderMenu, OverflowMenu, Skeleton } from '../components/ui'
 
 const GRADING_SCALE = [
   { range: '80 – 100', grade: 'A', remark: 'EXCELLENT' },
@@ -118,7 +118,7 @@ export function checkIsALevel(...vals) {
 export function ALevelReportCard({ student, school, className, isMidTerm = false }) {
   const report = student.report || {}
   const subjects = report.subjects || []
-  const logoSrc = '/kiyingi_logo.png'
+  const logoSrc = '/school_logo.png'
 
   const norm = (s) => String(s || '').toUpperCase().replace(/[^A-Z]/g, '')
   const matchedKeys = new Set()
@@ -164,13 +164,13 @@ export function ALevelReportCard({ student, school, className, isMidTerm = false
           />
         </div>
         <div className="al-title-area">
-          <h2 className="al-school-name">{school?.name || 'KIYINGI MEMORIAL SECONDARY SCHOOL'}</h2>
-          <div className="al-school-location">3KM ALONG WABUSAANA-KYAMBOGO ROAD FROM KAKOOGE TOWNSHIP</div>
+          <h2 className="al-school-name">{school?.name || 'SCHOOL MANAGEMENT SYSTEM'}</h2>
+          <div className="al-school-location">THE SCHOOL ADDRESS</div>
           <div className="al-school-meta">
             <span>P.O.BOX KAMPALA UGANDA</span>
-            <span className="al-school-phone">TEL:0772511555/0701511555</span>
+            <span className="al-school-phone">TEL:School contanct</span>
           </div>
-          <div className="al-motto">**Search for wisdom**</div>
+          <div className="al-motto">**School motto**</div>
         </div>
       </div>
 
@@ -351,7 +351,7 @@ export function SingleReportCard({ student, school, className }) {
 
   const subjects = report.subjects || []
 
-  const logoSrc = '/kiyingi_logo.png'
+  const logoSrc = '/school_logo.png'
   const studentPhoto = student.photo ? mediaUrl(student.photo) : null
 
   return (
@@ -362,15 +362,15 @@ export function SingleReportCard({ student, school, className }) {
           <img src={logoSrc} alt="School Crest" className="rc-logo" onError={(e) => { e.target.style.display = 'none' }} />
         </div>
         <div className="rc-title-area">
-          <h2 className="rc-school-name">{school?.name || 'KIYINGI MEMORIAL SECONDARY SCHOOL'}</h2>
-          <div className="rc-school-location">3KM ALONG WABUSAANA-KYAMBOGO ROAD FROM KAKOOGE TOWNSHIP</div>
+          <h2 className="rc-school-name">{school?.name || 'SCHOOL MANAGEMENT SYSTEM'}</h2>
+          <div className="rc-school-location">THE SCHOOL ADDRESS</div>
           <div className="rc-school-meta">
             <span>P.O.BOX KAMPALA UGANDA</span>
-            <span className="rc-school-phone">TEL:0772511555/0701511555</span>
+            <span className="rc-school-phone">TEL:The school contact</span>
           </div>
-          <div className="rc-motto">**Search for wisdom**</div>
+          <div className="rc-motto">**The School Motto**</div>
           <div className="rc-term-title">
-            <u>END OF TERM {(report.term_name || 'TWO').toUpperCase()} ASSESSMENT REPORT CARD {report.year_name || '2026'}</u>
+            <u>END OF TERM {(report.term_name || 'TWO').toUpperCase()} ASSESSMENT REPORT CARD {report.year_name || '2027'}</u>
           </div>
         </div>
         <div>
@@ -817,7 +817,7 @@ export function MidTermReportCard({ student, school, className }) {
   }
 
   const subjects = report.subjects || []
-  const logoSrc = '/kiyingi_logo.png'
+  const logoSrc = '/school_logo.png'
   const studentPhoto = student.photo ? mediaUrl(student.photo) : null
 
   return (
@@ -828,13 +828,13 @@ export function MidTermReportCard({ student, school, className }) {
           <img src={logoSrc} alt="School Crest" className="mt-logo" onError={(e) => { e.target.style.display = 'none' }} />
         </div>
         <div className="mt-title-area">
-          <h2 className="mt-school-name">{school?.name || 'KIYINGI MEMORIAL SECONDARY SCHOOL'}</h2>
-          <div className="mt-school-location">3KM ALONG WABUSAANA-KYAMBOGO ROAD FROM KAKOOGE TOWNSHIP</div>
+          <h2 className="mt-school-name">{school?.name || 'SCHOOL MANAGEMENT SYSTEM'}</h2>
+          <div className="mt-school-location">THE SCHOOL ADDRESS</div>
           <div className="mt-school-meta">
             <span>P.O.BOX KAMPALA UGANDA</span>
-            <span className="mt-school-phone">TEL:0772511555/0701511555</span>
+            <span className="mt-school-phone">TEL:The school contact</span>
           </div>
-          <div className="mt-motto">**Search for wisdom**</div>
+          <div className="mt-motto">**School Motto**</div>
           <div className="mt-term-title">
             <u>MID-TERM ASSESSMENT REPORT CARD {(report.term_name || 'TWO').toUpperCase()} — {report.year_name || '2026'}</u>
           </div>
@@ -991,7 +991,7 @@ export function MidTermReportCard({ student, school, className }) {
   )
 }
 
-export function AdminStudentReportsPage() {
+export function AdminStudentReportsPage({ initialReportType = 'end_of_term', extraOverflowActions = [] }) {
   const { school } = useApp()
   const years = useFetch('/academics/years/')
   const terms = useFetch('/academics/terms/')
@@ -1009,7 +1009,11 @@ export function AdminStudentReportsPage() {
   const [downloadingPdfId, setDownloadingPdfId] = useState(null)
   const [alertMsg, setAlertMsg] = useState({ kind: '', text: '' })
   const [printStudents, setPrintStudents] = useState(null)
-  const [reportType, setReportType] = useState('end_of_term')
+  const [reportType, setReportType] = useState(initialReportType)
+
+  useEffect(() => {
+    setReportType(initialReportType)
+  }, [initialReportType])
 
   // Initialize active year & term
   useEffect(() => {
@@ -1113,8 +1117,11 @@ export function AdminStudentReportsPage() {
     setDownloadingPdfId(student.id)
     try {
       await downloadFile(`/reports/report-card/${student.id}/${termId}/`, `Report-Card-${student.index_no}.pdf`)
+      emitToast(`Downloaded report card for ${student.name}.`, 'success')
     } catch (e) {
-      alert(errorMessage(e, 'Failed to download report card PDF.'))
+      const msg = errorMessage(e, 'Failed to download report card PDF.')
+      setAlertMsg({ kind: 'error', text: msg })
+      emitToast(msg, 'error')
     } finally {
       setDownloadingPdfId(null)
     }
@@ -1123,7 +1130,7 @@ export function AdminStudentReportsPage() {
   // Bulk Print Dialog
   const handlePrintAll = () => {
     if (!filteredStudents.length) {
-      alert('No students to print.')
+      emitToast('No students to print.', 'warning')
       return
     }
     setPrintStudents(filteredStudents)
@@ -1133,6 +1140,8 @@ export function AdminStudentReportsPage() {
   const handlePrintSingle = (student) => {
     setPrintStudents([student])
   }
+
+  const navigate = useNavigate()
 
   // Trigger window.print when printStudents modal is ready
   useEffect(() => {
@@ -1144,33 +1153,151 @@ export function AdminStudentReportsPage() {
     }
   }, [printStudents])
 
+  const reportOverflowItems = [
+    ...(extraOverflowActions.length ? [...extraOverflowActions, { divider: true }] : []),
+    { heading: 'Report Type' },
+    {
+      label: 'Final / End of Term report',
+      icon: reportType === 'end_of_term' ? '✓' : '○',
+      active: reportType === 'end_of_term',
+      onClick: () => setReportType('end_of_term'),
+    },
+    {
+      label: 'Mid-Term exam report',
+      icon: reportType === 'mid_term' ? '✓' : '○',
+      active: reportType === 'mid_term',
+      onClick: () => setReportType('mid_term'),
+    },
+    { divider: true },
+    { heading: 'Generate Reports' },
+    {
+      label: downloadingZip ? 'Preparing ZIP…' : `Download ${activeClass?.name || 'class'} ZIP`,
+      icon: '⬇',
+      disabled: downloadingZip || !filteredStudents.length,
+      onClick: handleDownloadClassZip,
+    },
+    {
+      label: `Print ${activeClass?.name || 'class'} report cards`,
+      icon: '🖨',
+      disabled: !filteredStudents.length,
+      onClick: handlePrintAll,
+    },
+    { divider: true },
+    ...(extraOverflowActions.length ? [] : [
+      { label: 'All Students Directory', icon: '🎓', onClick: () => navigate('/admin/students') },
+      { label: 'Manage Classes', icon: '🏫', onClick: () => navigate('/admin/classes') },
+    ]),
+    { label: 'Refresh list', icon: '↻', onClick: reload },
+  ]
+  const hasReportFilters = Boolean(selectedStreamId || genderFilter)
+  const resetReportFilters = () => {
+    setSelectedStreamId('')
+    setGenderFilter('')
+  }
+
   return (
     <div className="stack admin-reports-root">
+      <MobileHeaderMenu
+        title="Report Cards — Filters & Actions"
+        filters={(
+          <>
+            <label className="field" style={{ marginBottom: 0 }}>
+              <span>Class</span>
+              <select className="input" value={selectedClassId} onChange={(e) => setSelectedClassId(String(e.target.value))}>
+                {sortedClasses.map((cls) => (
+                  <option key={cls.id} value={cls.id}>{cls.name} ({cls.student_count != null ? cls.student_count : 0})</option>
+                ))}
+              </select>
+            </label>
+            <label className="field" style={{ marginBottom: 0 }}>
+              <span>Academic Year</span>
+              <select
+                className="input"
+                value={yearId}
+                onChange={(e) => {
+                  setYearId(e.target.value)
+                  const firstT = items(terms.data).find((t) => String(t.year) === e.target.value)
+                  if (firstT) setTermId(String(firstT.id))
+                }}
+              >
+                {items(years.data).map((y) => (
+                  <option key={y.id} value={y.id}>{y.name} {y.is_active ? '(Active)' : ''}</option>
+                ))}
+              </select>
+            </label>
+            <label className="field" style={{ marginBottom: 0 }}>
+              <span>Assessment Term</span>
+              <select className="input" value={termId} onChange={(e) => setTermId(e.target.value)}>
+                {availableTerms.map((t) => (
+                  <option key={t.id} value={t.id}>{t.name} {t.is_active ? '(Active)' : ''}</option>
+                ))}
+              </select>
+            </label>
+            {classStreams.length > 0 && (
+              <label className="field" style={{ marginBottom: 0 }}>
+                <span>Stream</span>
+                <select className="input" value={selectedStreamId} onChange={(e) => setSelectedStreamId(e.target.value)}>
+                  <option value="">All Streams</option>
+                  {classStreams.map((st) => <option key={st.id} value={st.id}>Stream {st.name}</option>)}
+                </select>
+              </label>
+            )}
+            <label className="field" style={{ marginBottom: 0 }}>
+              <span>Gender</span>
+              <select className="input" value={genderFilter} onChange={(e) => setGenderFilter(e.target.value)}>
+                <option value="">All Genders</option>
+                <option value="M">Male</option>
+                <option value="F">Female</option>
+              </select>
+            </label>
+          </>
+        )}
+        hasActiveFilters={hasReportFilters}
+        onResetFilters={resetReportFilters}
+        items={reportOverflowItems}
+        ariaLabel="Report card filters and actions"
+      />
       <div className="no-print stack">
-        {/* Page Title & Navigation Header */}
+        {/* Clean Page Header with Overflow Menu */}
         <div className="panel row spread" style={{ padding: '16px 20px' }}>
           <div>
-            <h2>Student Directory & Bulk Report Cards</h2>
-            <p className="muted" style={{ margin: 0 }}>
-              Manage registered students from S1 through S6, generate bulk report cards, download class ZIP archives, and print directly.
+            <h2 style={{ margin: 0 }}>Report Cards ({reportType === 'mid_term' ? 'Mid-Term' : 'Final / End of Term'})</h2>
+            <p className="muted" style={{ margin: '4px 0 0' }}>
+              {activeClass?.name || 'All Classes'} · {filteredStudents.length} student(s)
             </p>
           </div>
-          <div className="row">
-            <Link to="/admin/students" className="btn sm">All Students Directory</Link>
-            <Link to="/admin/classes" className="btn sm">Manage Classes</Link>
+          <div className="row" style={{ gap: 8 }}>
+            <span className="badge info">{reportType === 'mid_term' ? 'Mid-Term Exam' : 'Final Exam'}</span>
+            <div className="desktop-only-control">
+              <OverflowMenu ariaLabel="Report generation and options" items={reportOverflowItems} />
+            </div>
           </div>
         </div>
 
       {alertMsg.text && <Alert kind={alertMsg.kind}>{alertMsg.text}</Alert>}
 
-      {/* Academic Year and Term Selector */}
-      <div className="panel row" style={{ gap: 16 }}>
-        <label>
-          <b>Academic Year:</b>{' '}
+      {/* Clean Single Filter Bar (desktop shows dropdowns; mobile shows search only) */}
+      <div className="panel row wrap" style={{ gap: 10 }}>
+        <div className="desktop-only-control">
           <select
             className="input"
-            style={{ width: 'auto', display: 'inline-block', marginLeft: 8 }}
+            style={{ width: 'auto' }}
+            value={selectedClassId}
+            aria-label="Class"
+            onChange={(e) => setSelectedClassId(String(e.target.value))}
+          >
+            {sortedClasses.map((cls) => (
+              <option key={cls.id} value={cls.id}>
+                {cls.name} ({cls.student_count != null ? cls.student_count : 0})
+              </option>
+            ))}
+          </select>
+
+          <select
+            className="input"
+            style={{ width: 'auto' }}
             value={yearId}
+            aria-label="Academic Year"
             onChange={(e) => {
               setYearId(e.target.value)
               const firstT = items(terms.data).find((t) => String(t.year) === e.target.value)
@@ -1181,62 +1308,19 @@ export function AdminStudentReportsPage() {
               <option key={y.id} value={y.id}>{y.name} {y.is_active ? '(Active)' : ''}</option>
             ))}
           </select>
-        </label>
 
-        <label>
-          <b>Assessment Term:</b>{' '}
           <select
             className="input"
-            style={{ width: 'auto', display: 'inline-block', marginLeft: 8 }}
+            style={{ width: 'auto' }}
             value={termId}
+            aria-label="Assessment Term"
             onChange={(e) => setTermId(e.target.value)}
           >
             {availableTerms.map((t) => (
-              <option key={t.id} value={t.id}>{t.name} {t.is_active ? '(Active Term)' : ''}</option>
+              <option key={t.id} value={t.id}>{t.name} {t.is_active ? '(Active)' : ''}</option>
             ))}
           </select>
-        </label>
 
-        {activeTerm?.is_active && (
-          <span className="badge success" style={{ alignSelf: 'center' }}>Active Term</span>
-        )}
-      </div>
-
-      {/* S1 to S6 Class Tabs with Accurate Student Counts */}
-      <div className="panel" style={{ padding: '12px 16px' }}>
-        <div className="tabs" style={{ marginBottom: 0, borderBottom: 'none' }}>
-          {sortedClasses.map((cls) => {
-            const isSelected = String(cls.id) === String(selectedClassId)
-            return (
-              <button
-                key={cls.id}
-                type="button"
-                className="tab"
-                aria-selected={isSelected}
-                onClick={() => setSelectedClassId(String(cls.id))}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  fontSize: '14px',
-                  fontWeight: isSelected ? 800 : 600,
-                  borderBottom: isSelected ? '3px solid var(--primary)' : '3px solid transparent',
-                }}
-              >
-                <span>{cls.name}</span>
-                <span className={`badge ${isSelected ? 'info' : ''}`} style={{ fontSize: '11px' }}>
-                  {cls.student_count != null ? cls.student_count : 0}
-                </span>
-              </button>
-            )
-          })}
-        </div>
-      </div>
-
-      {/* Sub-Filters and Bulk Action Bar */}
-      <div className="panel row spread" style={{ gap: 12 }}>
-        <div className="row" style={{ gap: 12 }}>
-          {/* Stream Filter */}
           {classStreams.length > 0 && (
             <select
               className="input"
@@ -1245,14 +1329,13 @@ export function AdminStudentReportsPage() {
               onChange={(e) => setSelectedStreamId(e.target.value)}
               aria-label="Filter by Stream"
             >
-              <option value="">All Streams ({activeClass?.name})</option>
+              <option value="">All Streams</option>
               {classStreams.map((st) => (
                 <option key={st.id} value={st.id}>Stream {st.name}</option>
               ))}
             </select>
           )}
 
-          {/* Gender Filter */}
           <select
             className="input"
             style={{ width: 'auto' }}
@@ -1264,54 +1347,15 @@ export function AdminStudentReportsPage() {
             <option value="M">Male</option>
             <option value="F">Female</option>
           </select>
-
-          {/* Search box */}
-          <input
-            className="input search"
-            style={{ minWidth: 240 }}
-            placeholder="Search student or index no..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
         </div>
 
-        {/* Bulk Generation & Printing Buttons */}
-        <div className="row" style={{ gap: 8 }}>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <input type="radio" name="report-type" value="end_of_term" checked={reportType === 'end_of_term'} onChange={() => setReportType('end_of_term')} />
-            End of Term Report Card
-          </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <input type="radio" name="report-type" value="mid_term" checked={reportType === 'mid_term'} onChange={() => setReportType('mid_term')} />
-            Mid-Term Report Card
-          </label>
-          <button
-            className="btn primary"
-            disabled={downloadingZip || !filteredStudents.length}
-            onClick={handleDownloadClassZip}
-            title="Download ZIP containing Report Cards for all students in this class"
-          >
-            {downloadingZip ? (
-              <>
-                <span className="spinner" style={{ width: 14, height: 14 }} />
-                <span>Preparing ZIP...</span>
-              </>
-            ) : (
-              <>
-                <span>⬇</span> Download {activeClass?.name || 'Class'} Report Cards (ZIP)
-              </>
-            )}
-          </button>
-
-          <button
-            className="btn"
-            disabled={!filteredStudents.length}
-            onClick={handlePrintAll}
-            title="Open printable report cards for all students in this class and open browser print dialog"
-          >
-            🖨 Print {activeClass?.name || 'Class'} Report Cards
-          </button>
-        </div>
+        <input
+          className="input search"
+          style={{ minWidth: 200, flex: 1 }}
+          placeholder="Search student or index no..."
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+        />
       </div>
 
       {/* Student List Table */}

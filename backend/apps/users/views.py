@@ -131,6 +131,17 @@ class MeView(APIView):
         s.save()
         return Response(s.data)
 
+    def delete(self, request):
+        if request.user.role != User.Role.PARENT:
+            return Response(
+                {"detail": "Account self-deletion is restricted to Parent accounts only."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        username = request.user.username
+        audit(request, "DELETE_SELF_ACCOUNT", "users", username, "SUCCESS")
+        request.user.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
 
 class ChangePasswordView(APIView):
     def post(self, request):
@@ -237,6 +248,11 @@ class UserViewSet(AuditMixin, viewsets.ModelViewSet):
         if request.query_params.get("permanent") == "true":
             if instance.role == User.Role.ADMIN:
                 return Response({"detail": "Administrator accounts cannot be permanently deleted."}, status=status.HTTP_400_BAD_REQUEST)
+            if instance.role != User.Role.PARENT:
+                return Response(
+                    {"detail": "Only Parent accounts can be permanently deleted from Account Management."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
             username = instance.username
             instance.delete()
             audit(request, "PERMANENT_DELETE", "users", username, "SUCCESS")
@@ -248,6 +264,11 @@ class UserViewSet(AuditMixin, viewsets.ModelViewSet):
         instance = self.get_object()
         if instance.role == User.Role.ADMIN:
             return Response({"detail": "Administrator accounts cannot be permanently deleted."}, status=status.HTTP_400_BAD_REQUEST)
+        if instance.role != User.Role.PARENT:
+            return Response(
+                {"detail": "Only Parent accounts can be permanently deleted from Account Management."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         username = instance.username
         instance.delete()
         audit(request, "PERMANENT_DELETE", "users", username, "SUCCESS")
@@ -281,23 +302,23 @@ class DeveloperAdminAccountViewSet(mixins.ListModelMixin, mixins.CreateModelMixi
     http_method_names = ["get", "post", "head", "options"]
 
     @staticmethod
-    def _assert_render_production_database():
+    def _assert_production_database():
         database = settings.DATABASES["default"]
         database_host = database.get("HOST", "").lower()
-        is_render_database_host = (
-            database_host.endswith(".render.com")
-            or re.fullmatch(r"dpg-[a-z0-9-]+", database_host) is not None
+        is_supabase_database_host = (
+            database_host.endswith(".supabase.co")
+            or database_host.endswith(".supabase.com")
         )
         if (
             settings.DEBUG
-            or not os.environ.get("RENDER_EXTERNAL_HOSTNAME")
+            or settings.ENVIRONMENT.lower() != "production"
             or connection.vendor != "postgresql"
-            or not is_render_database_host
+            or not is_supabase_database_host
         ):
-            raise ValidationError({"detail": "Administrator management is only available on the production Render service."})
+            raise ValidationError({"detail": "Administrator management is only available on the production Supabase backend."})
 
     def get_queryset(self):
-        self._assert_render_production_database()
+        self._assert_production_database()
         return super().get_queryset()
 
     def list(self, request, *args, **kwargs):
@@ -305,7 +326,7 @@ class DeveloperAdminAccountViewSet(mixins.ListModelMixin, mixins.CreateModelMixi
         return super().list(request, *args, **kwargs)
 
     def create(self, request, *args, **kwargs):
-        self._assert_render_production_database()
+        self._assert_production_database()
         serializer = self.get_serializer(data=request.data)
         try:
             serializer.is_valid(raise_exception=True)
@@ -319,7 +340,7 @@ class DeveloperAdminAccountViewSet(mixins.ListModelMixin, mixins.CreateModelMixi
         return Response(serializer.data, status=status.HTTP_201_CREATED, headers=headers)
 
     def _set_admin_active(self, request, user, active, action_name):
-        self._assert_render_production_database()
+        self._assert_production_database()
         try:
             with transaction.atomic():
                 locked_admins = list(

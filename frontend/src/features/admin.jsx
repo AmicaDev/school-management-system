@@ -3,8 +3,8 @@ import { Link } from 'react-router-dom'
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, Tooltip, XAxis, YAxis } from 'recharts'
 import { api, errorMessage, items, mediaUrl } from '../services/api'
 import { useFetch } from '../hooks/useFetch'
-import { useApp } from '../contexts/AppContext'
-import { Alert, Empty, ErrorState, Modal, Skeleton, Tabs, fmtDate, fmtDateTime } from '../components/ui'
+import { useApp, emitToast } from '../contexts/AppContext'
+import { Alert, ConfirmModal, Empty, ErrorState, MobileHeaderMenu, Modal, OverflowMenu, SaveButton, Skeleton, Tabs, fmtDate, fmtDateTime } from '../components/ui'
 import ResourcePage from './ResourcePage'
 import { Chart } from './Shared'
 import { R } from './resources'
@@ -52,9 +52,21 @@ export function AdminDashboard({ view = 'overview' }) {
   )
 }
 
-const pair = (a, b, names) => function Pair() {
+const pair = (a, b, names) => function Pair({ disableMobileMenu = false } = {}) {
   const [t, setT] = useState(names[0])
-  return <div><Tabs tabs={names} value={t} onChange={setT} /><ResourcePage cfg={t === names[0] ? R[a] : R[b]} embedded key={t} /></div>
+  return (
+    <ResourcePage
+      cfg={t === names[0] ? R[a] : R[b]}
+      embedded
+      disableMobileMenu={disableMobileMenu}
+      key={t}
+      overflowActions={[
+        { heading: 'Switch View' },
+        { label: names[0], icon: t === names[0] ? '✓' : '○', active: t === names[0], onClick: () => setT(names[0]) },
+        { label: names[1], icon: t === names[1] ? '✓' : '○', active: t === names[1], onClick: () => setT(names[1]) },
+      ]}
+    />
+  )
 }
 export const ClassesPage = pair('classes', 'streams', ['Classes', 'Streams'])
 export const SubjectsPage = pair('subjects', 'assignments', ['Subjects', 'Teaching assignments'])
@@ -77,9 +89,280 @@ export function RecycleBinPage() {
   const params = current.key === 'audit' ? { ...current.params, trash: '1' } : current.params
   return (
     <div className="stack">
-      <p className="muted">Archived records can be restored or permanently deleted. Permanent deletion cannot be undone.</p>
-      <Tabs tabs={recycleConfigs.map((item) => item.title)} value={current.title} onChange={(title) => setSelected(recycleConfigs.find((item) => item.title === title).key)} />
-      <ResourcePage cfg={{ ...current.cfg, title: `${current.title} in recycle bin`, endpoint: current.endpoint, params, readOnly: true, recycleBin: true }} key={selected} />
+      <ResourcePage
+        cfg={{ ...current.cfg, title: `${current.title} (Recycle Bin)`, endpoint: current.endpoint, params, readOnly: true, recycleBin: true }}
+        key={selected}
+        overflowActions={[
+          { heading: 'Category' },
+          ...recycleConfigs.map((item) => ({
+            label: item.title,
+            icon: selected === item.key ? '✓' : '○',
+            active: selected === item.key,
+            onClick: () => setSelected(item.key),
+          })),
+        ]}
+      />
+    </div>
+  )
+}
+
+const MAX_HERO_SLIDES = 6
+
+function HeroSlidesManager() {
+  const [slides, setSlides] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [err, setErr] = useState('')
+  const [image, setImage] = useState(null)
+  const [eyebrow, setEyebrow] = useState('')
+  const [title, setTitle] = useState('')
+  const [lead, setLead] = useState('')
+  const [saveState, setSaveState] = useState('idle')
+  const [formKey, setFormKey] = useState(0)
+  const [confirmDelete, setConfirmDelete] = useState(null)
+  const [deleting, setDeleting] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [previewIdx, setPreviewIdx] = useState(0)
+  const [previewHover, setPreviewHover] = useState(false)
+
+  const load = async () => {
+    setLoading(true)
+    setErr('')
+    try {
+      const { data } = await api.get('/academics/hero-slides/')
+      setSlides(items(data))
+    } catch (x) {
+      setErr(errorMessage(x))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => { load() }, [])
+
+  useEffect(() => {
+    if (previewIdx >= slides.length && slides.length > 0) setPreviewIdx(0)
+  }, [slides.length, previewIdx])
+
+  useEffect(() => {
+    if (slides.length <= 1 || editing || previewHover) return undefined
+    const t = setInterval(() => setPreviewIdx((i) => (i + 1) % slides.length), 4500)
+    return () => clearInterval(t)
+  }, [slides.length, editing, previewHover])
+
+  const atLimit = slides.length >= MAX_HERO_SLIDES
+
+  const addSlide = async (e) => {
+    e.preventDefault()
+    if (atLimit) return
+    if (!image) {
+      setErr('Please choose an image file for the slide.')
+      setSaveState('error')
+      return
+    }
+    setErr('')
+    setSaveState('saving')
+    const body = new FormData()
+    body.append('image', image)
+    body.append('eyebrow', eyebrow.trim())
+    body.append('title', title.trim())
+    body.append('lead', lead.trim())
+    body.append('order', String(slides.length))
+    try {
+      const { data } = await api.post('/academics/hero-slides/', body)
+      setSlides((prev) => [...prev, data])
+      setImage(null)
+      setEyebrow('')
+      setTitle('')
+      setLead('')
+      setFormKey((k) => k + 1)
+      setEditing(false)
+      setSaveState('saved')
+      emitToast('Hero slide added.', 'success')
+      setTimeout(() => setSaveState('idle'), 2000)
+    } catch (x) {
+      const msg = errorMessage(x)
+      setErr(msg)
+      setSaveState('error')
+      emitToast(msg, 'error')
+    }
+  }
+
+  const removeSlide = async () => {
+    if (!confirmDelete) return
+    setDeleting(true)
+    try {
+      await api.delete(`/academics/hero-slides/${confirmDelete.id}/`)
+      setSlides((prev) => prev.filter((s) => s.id !== confirmDelete.id))
+      setConfirmDelete(null)
+      emitToast('Hero slide removed.', 'success')
+    } catch (x) {
+      const msg = errorMessage(x)
+      setErr(msg)
+      emitToast(msg, 'error')
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  return (
+    <div className="panel stack" style={{ maxWidth: 720 }}>
+      <div className="panel-head" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+        <div>
+          <h2 style={{ margin: 0 }}>Homepage Hero Slideshow</h2>
+          <p className="muted" style={{ margin: '4px 0 0', fontSize: 'var(--fs-sm)' }}>
+            Manage the public homepage banner slides. Transitions play automatically and pause on hover or while editing.
+          </p>
+        </div>
+        <span className={`badge ${atLimit ? 'warning' : 'info'}`}>{slides.length} / {MAX_HERO_SLIDES} slides</span>
+      </div>
+
+      <Alert kind="error">{err}</Alert>
+      {atLimit && (
+        <Alert kind="warning">
+          Maximum of {MAX_HERO_SLIDES} hero slides reached. Remove an existing slide before adding another.
+        </Alert>
+      )}
+
+      {loading ? <Skeleton rows={3} /> : (
+        <>
+          {slides.length > 0 && (
+            <div
+              className="hero-admin-preview"
+              onMouseEnter={() => setPreviewHover(true)}
+              onMouseLeave={() => setPreviewHover(false)}
+              aria-label="Hero slideshow live preview"
+            >
+              {slides.map((s, idx) => (
+                <div
+                  key={s.id}
+                  className={`hero-admin-preview-slide${idx === previewIdx ? ' active' : ''}`}
+                  style={{
+                    backgroundImage: `linear-gradient(90deg, rgba(9, 25, 43, .76) 0%, rgba(12, 33, 52, .35) 100%), url("${mediaUrl(s.image)}")`,
+                  }}
+                >
+                  <div className="hero-admin-preview-copy">
+                    {s.eyebrow && <small>{s.eyebrow}</small>}
+                    <strong>{s.title || `Slide ${idx + 1}`}</strong>
+                  </div>
+                </div>
+              ))}
+              {(editing || previewHover) && (
+                <span className="hero-admin-paused-badge">Paused</span>
+              )}
+            </div>
+          )}
+
+          {slides.length === 0 ? (
+            <Empty title="No custom slides yet" note="The homepage shows the default built-in slides until you add custom slides below." />
+          ) : (
+            <div className="hero-slide-list">
+              {slides.map((s, idx) => (
+                <div key={s.id} className="hero-slide-item">
+                  <img src={mediaUrl(s.image)} alt={s.title || `Hero slide ${idx + 1}`} className="hero-slide-thumb" />
+                  <div className="hero-slide-meta">
+                    <div className="hero-slide-title">{s.title || `Slide ${idx + 1}`}</div>
+                    {s.eyebrow && <div className="muted" style={{ fontSize: 'var(--fs-xs)' }}>{s.eyebrow}</div>}
+                    {s.lead && <div className="muted hero-slide-lead">{s.lead}</div>}
+                  </div>
+                  <button
+                    type="button"
+                    className="btn danger sm"
+                    onClick={() => setConfirmDelete(s)}
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <form
+            className="stack hero-slide-form"
+            onSubmit={addSlide}
+            onFocus={() => setEditing(true)}
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget)) setEditing(false)
+            }}
+          >
+            <h3 style={{ margin: 0, fontSize: 'var(--fs-md)' }}>Add new slide</h3>
+            <div className="field">
+              <label htmlFor="hero-slide-image">Slide image (PNG/JPG/WebP, max 2 MB) *</label>
+              <input
+                key={formKey}
+                id="hero-slide-image"
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="input"
+                disabled={atLimit}
+                onChange={(e) => {
+                  setImage(e.target.files?.[0] || null)
+                  if (saveState !== 'idle') setSaveState('idle')
+                }}
+              />
+            </div>
+            <div className="grid cols-2">
+              <div className="field">
+                <label htmlFor="hero-slide-eyebrow">Eyebrow label (optional)</label>
+                <input
+                  id="hero-slide-eyebrow"
+                  className="input"
+                  maxLength={120}
+                  disabled={atLimit}
+                  value={eyebrow}
+                  placeholder="e.g. Search for wisdom"
+                  onChange={(e) => { setEyebrow(e.target.value); if (saveState !== 'idle') setSaveState('idle') }}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="hero-slide-title">Headline (optional)</label>
+                <input
+                  id="hero-slide-title"
+                  className="input"
+                  maxLength={160}
+                  disabled={atLimit}
+                  value={title}
+                  placeholder="e.g. Welcome to Our School"
+                  onChange={(e) => { setTitle(e.target.value); if (saveState !== 'idle') setSaveState('idle') }}
+                />
+              </div>
+            </div>
+            <div className="field">
+              <label htmlFor="hero-slide-lead">Subtitle / description (optional)</label>
+              <input
+                id="hero-slide-lead"
+                className="input"
+                maxLength={320}
+                disabled={atLimit}
+                value={lead}
+                placeholder="Short supporting line displayed on the hero banner"
+                onChange={(e) => { setLead(e.target.value); if (saveState !== 'idle') setSaveState('idle') }}
+              />
+            </div>
+            <div className="row" style={{ justifyContent: 'flex-end' }}>
+              <SaveButton
+                state={saveState}
+                idleLabel="Add Slide"
+                savingLabel="Uploading…"
+                savedLabel="✓ Slide added"
+                errorLabel="✕ Not added — Retry"
+                disabled={atLimit}
+              />
+            </div>
+          </form>
+        </>
+      )}
+
+      {confirmDelete && (
+        <ConfirmModal
+          title="Remove hero slide"
+          message={`Remove "${confirmDelete.title || 'this slide'}" from the homepage hero slideshow?`}
+          confirmLabel="Remove slide"
+          danger
+          busy={deleting}
+          onConfirm={removeSlide}
+          onClose={() => !deleting && setConfirmDelete(null)}
+        />
+      )}
     </div>
   )
 }
@@ -100,12 +383,15 @@ export function SchoolSettings() {
     try { const { data } = await api.patch('/academics/school-profile/', body); setSchool(data); setF(data); setMsg({ kind: 'success', text: 'School profile saved.' }) } catch (x) { setMsg({ kind: 'error', text: errorMessage(x) }) }
   }
   return (
-    <form className="panel" onSubmit={save} style={{ maxWidth: 720 }}>
-      <div className="panel-head"><h2>School profile</h2></div><Alert kind={msg.kind}>{msg.text}</Alert>
-      {[['name', 'School name'], ['motto', 'Motto'], ['head_teacher', 'Head teacher / principal'], ['address', 'Address'], ['phone', 'Phone'], ['email', 'Email'], ['website', 'Website']].map(([k, l]) => <div className="field" key={k}><label htmlFor={k}>{l}</label><input id={k} className="input" value={f[k] || ''} onChange={set(k)} /></div>)}
-      <div className="grid cols-2">{[['logo', 'Logo'], ['badge', 'Badge']].map(([k, l]) => <div className="field" key={k}><label htmlFor={k}>{l} (PNG/JPG/WebP, max 2 MB)</label>{f[k] && <img src={mediaUrl(f[k])} alt={`${l} preview`} style={{ height: 56, objectFit: 'contain', alignSelf: 'start' }} />}<input id={k} type="file" accept="image/png,image/jpeg,image/webp" className="input" onChange={(e) => setFiles({ ...files, [k]: e.target.files[0] })} /></div>)}</div>
-      <button className="btn primary">Save profile</button>
-    </form>
+    <div className="stack">
+      <form className="panel" onSubmit={save} style={{ maxWidth: 720 }}>
+        <div className="panel-head"><h2>School profile</h2></div><Alert kind={msg.kind}>{msg.text}</Alert>
+        {[['name', 'School name'], ['motto', 'Motto'], ['head_teacher', 'Head teacher / principal'], ['address', 'Address'], ['phone', 'Phone'], ['email', 'Email'], ['website', 'Website']].map(([k, l]) => <div className="field" key={k}><label htmlFor={k}>{l}</label><input id={k} className="input" value={f[k] || ''} onChange={set(k)} /></div>)}
+        <div className="grid cols-2">{[['logo', 'Logo'], ['badge', 'Badge']].map(([k, l]) => <div className="field" key={k}><label htmlFor={k}>{l} (PNG/JPG/WebP, max 2 MB)</label>{f[k] && <img src={mediaUrl(f[k])} alt={`${l} preview`} style={{ height: 56, objectFit: 'contain', alignSelf: 'start' }} />}<input id={k} type="file" accept="image/png,image/jpeg,image/webp" className="input" onChange={(e) => setFiles({ ...files, [k]: e.target.files[0] })} /></div>)}</div>
+        <button className="btn primary">Save profile</button>
+      </form>
+      <HeroSlidesManager />
+    </div>
   )
 }
 
@@ -284,6 +570,7 @@ export function TeacherAssignmentsPage() {
   const [selectedTeacher, setSelectedTeacher] = useState('')
   const [selectedStatus, setSelectedStatus] = useState('all')
   const [form, setForm] = useState(null)
+  const [assignSaveState, setAssignSaveState] = useState('idle')
   const [notice, setNotice] = useState('')
 
   const teachers = useFetch('/teachers/', { page_size: 200 })
@@ -404,41 +691,113 @@ export function TeacherAssignmentsPage() {
   const saveAssignment = async (e) => {
     e.preventDefault()
     if (!form.teacher || !form.stream || !form.subject) {
+      setAssignSaveState('error')
       setNotice('Teacher, class & stream, and subject are required.')
+      emitToast('Not saved: Teacher, class & stream, and subject are required.', 'error')
       return
     }
+    setAssignSaveState('saving')
     try {
       if (form.id) {
         await api.patch(`/academics/assignments/${form.id}/`, form)
         setNotice('Assignment updated.')
+        emitToast('Assignment updated successfully.', 'success')
       } else {
         await api.post('/academics/assignments/', form)
         setNotice('Teacher assigned successfully.')
+        emitToast('Teacher assigned successfully.', 'success')
       }
-      setForm(null)
-      reloadAll()
+      setAssignSaveState('saved')
+      setTimeout(() => {
+        setForm(null)
+        setAssignSaveState('idle')
+        reloadAll()
+      }, 400)
     } catch (err) {
-      setNotice(errorMessage(err))
+      const msg = errorMessage(err)
+      setAssignSaveState('error')
+      setNotice(msg)
+      emitToast(`Not saved: ${msg}`, 'error')
     }
   }
 
   const isLoading = assignments.loading || teachers.loading
+  const hasAssignFilters = Boolean(selectedClass || selectedSubject || selectedTeacher || selectedStatus !== 'all')
+  const resetAssignFilters = () => {
+    setSelectedClass('')
+    setSelectedSubject('')
+    setSelectedTeacher('')
+    setSelectedStatus('all')
+  }
+  const assignmentOverflowItems = [
+    { heading: 'View Mode' },
+    { label: 'View all assignments', icon: tab === 'All Assignments' ? '✓' : '○', active: tab === 'All Assignments', onClick: () => setTab('All Assignments') },
+    { label: 'Group by teacher', icon: tab === 'By Teacher' ? '✓' : '○', active: tab === 'By Teacher', onClick: () => setTab('By Teacher') },
+    { label: 'Group by class', icon: tab === 'By Class' ? '✓' : '○', active: tab === 'By Class', onClick: () => setTab('By Class') },
+    { divider: true },
+    { label: 'Refresh list', icon: '↻', onClick: reloadAll },
+  ]
 
   return (
     <div className="stack">
+      <MobileHeaderMenu
+        title="Assignments — Filters & Actions"
+        filters={(
+          <>
+            <label className="field" style={{ marginBottom: 0 }}>
+              <span>Class</span>
+              <select className="input" value={selectedClass} onChange={(e) => setSelectedClass(e.target.value)}>
+                <option value="">All Classes</option>
+                {classList.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </label>
+            <label className="field" style={{ marginBottom: 0 }}>
+              <span>Subject</span>
+              <select className="input" value={selectedSubject} onChange={(e) => setSelectedSubject(e.target.value)}>
+                <option value="">All Subjects</option>
+                {subjectList.map((s) => <option key={s.id} value={s.id}>{s.code} - {s.name}</option>)}
+              </select>
+            </label>
+            <label className="field" style={{ marginBottom: 0 }}>
+              <span>Teacher</span>
+              <select className="input" value={selectedTeacher} onChange={(e) => setSelectedTeacher(e.target.value)}>
+                <option value="">All Teachers</option>
+                {allTeachers.map((t) => <option key={t.id} value={t.user_id}>{t.full_name}</option>)}
+              </select>
+            </label>
+            <label className="field" style={{ marginBottom: 0 }}>
+              <span>Status</span>
+              <select className="input" value={selectedStatus} onChange={(e) => setSelectedStatus(e.target.value)}>
+                <option value="all">All Statuses</option>
+                <option value="active">Active Only</option>
+                <option value="ended">Ended Only</option>
+              </select>
+            </label>
+          </>
+        )}
+        hasActiveFilters={hasAssignFilters}
+        onResetFilters={resetAssignFilters}
+        items={assignmentOverflowItems}
+        ariaLabel="Assignment filters and actions"
+      />
       <div className="panel-head">
         <div>
           <h2>Teacher Class & Subject Assignments</h2>
           <p className="muted" style={{ margin: '4px 0 0' }}>
-            Assign teachers to classes and subjects. Supports one teacher handling multiple subjects in one class and across many classes.
+            Assign teachers to classes and subjects.
           </p>
         </div>
-        <button
-          className="btn primary"
-          onClick={() => setForm({ paper_number: 1, is_active: true })}
-        >
-          + Assign Teacher to Class
-        </button>
+        <div className="row" style={{ gap: 8 }}>
+          <button
+            className="btn save-green"
+            onClick={() => { setAssignSaveState('idle'); setForm({ paper_number: 1, is_active: true }) }}
+          >
+            + Assign Teacher
+          </button>
+          <div className="desktop-only-control">
+            <OverflowMenu ariaLabel="Assignment actions" items={assignmentOverflowItems} />
+          </div>
+        </div>
       </div>
 
       {notice && (
@@ -446,8 +805,6 @@ export function TeacherAssignmentsPage() {
           {notice}
         </Alert>
       )}
-
-      <Tabs tabs={['All Assignments', 'By Teacher', 'By Class']} value={tab} onChange={setTab} />
 
       {/* TAB 1: ALL ASSIGNMENTS MASTER TABLE */}
       {tab === 'All Assignments' && (
@@ -461,68 +818,67 @@ export function TeacherAssignmentsPage() {
               onChange={(e) => setSearch(e.target.value)}
               aria-label="Search teaching assignments"
             />
-            <select
-              className="input"
-              style={{ width: 'auto' }}
-              value={selectedClass}
-              onChange={(e) => setSelectedClass(e.target.value)}
-              aria-label="Filter by class"
-            >
-              <option value="">All Classes</option>
-              {classList.map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))}
-            </select>
-            <select
-              className="input"
-              style={{ width: 'auto' }}
-              value={selectedSubject}
-              onChange={(e) => setSelectedSubject(e.target.value)}
-              aria-label="Filter by subject"
-            >
-              <option value="">All Subjects</option>
-              {subjectList.map((s) => (
-                <option key={s.id} value={s.id}>{s.code} - {s.name}</option>
-              ))}
-            </select>
-            <select
-              className="input"
-              style={{ width: 'auto' }}
-              value={selectedTeacher}
-              onChange={(e) => setSelectedTeacher(e.target.value)}
-              aria-label="Filter by teacher"
-            >
-              <option value="">All Teachers</option>
-              {allTeachers.map((t) => (
-                <option key={t.id} value={t.user_id}>{t.full_name}</option>
-              ))}
-            </select>
-            <select
-              className="input"
-              style={{ width: 'auto' }}
-              value={selectedStatus}
-              onChange={(e) => setSelectedStatus(e.target.value)}
-              aria-label="Filter by status"
-            >
-              <option value="all">All Statuses</option>
-              <option value="active">Active Only</option>
-              <option value="ended">Ended Only</option>
-            </select>
-            {(search || selectedClass || selectedSubject || selectedTeacher || selectedStatus !== 'all') && (
-              <button
-                type="button"
-                className="btn sm"
-                onClick={() => {
-                  setSearch('')
-                  setSelectedClass('')
-                  setSelectedSubject('')
-                  setSelectedTeacher('')
-                  setSelectedStatus('all')
-                }}
+            <div className="desktop-only-control">
+              <select
+                className="input"
+                style={{ width: 'auto' }}
+                value={selectedClass}
+                onChange={(e) => setSelectedClass(e.target.value)}
+                aria-label="Filter by class"
               >
-                Reset
-              </button>
-            )}
+                <option value="">All Classes</option>
+                {classList.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+              <select
+                className="input"
+                style={{ width: 'auto' }}
+                value={selectedSubject}
+                onChange={(e) => setSelectedSubject(e.target.value)}
+                aria-label="Filter by subject"
+              >
+                <option value="">All Subjects</option>
+                {subjectList.map((s) => (
+                  <option key={s.id} value={s.id}>{s.code} - {s.name}</option>
+                ))}
+              </select>
+              <select
+                className="input"
+                style={{ width: 'auto' }}
+                value={selectedTeacher}
+                onChange={(e) => setSelectedTeacher(e.target.value)}
+                aria-label="Filter by teacher"
+              >
+                <option value="">All Teachers</option>
+                {allTeachers.map((t) => (
+                  <option key={t.id} value={t.user_id}>{t.full_name}</option>
+                ))}
+              </select>
+              <select
+                className="input"
+                style={{ width: 'auto' }}
+                value={selectedStatus}
+                onChange={(e) => setSelectedStatus(e.target.value)}
+                aria-label="Filter by status"
+              >
+                <option value="all">All Statuses</option>
+                <option value="active">Active Only</option>
+                <option value="ended">Ended Only</option>
+              </select>
+              {(search || selectedClass || selectedSubject || selectedTeacher || selectedStatus !== 'all') && (
+                <button
+                  type="button"
+                  className="btn sm"
+                  onClick={() => {
+                    setSearch('')
+                    resetAssignFilters()
+                  }}
+                >
+                  Reset
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="row spread" style={{ marginBottom: 12, fontSize: 13 }}>
@@ -939,9 +1295,12 @@ export function TeacherAssignmentsPage() {
                 <button type="button" className="btn" onClick={() => setForm(null)}>
                   Cancel
                 </button>
-                <button type="submit" className="btn primary">
-                  {form.id ? 'Save changes' : 'Assign teacher'}
-                </button>
+                <SaveButton
+                  state={assignSaveState}
+                  idleLabel={form.id ? 'Save Changes' : 'Assign Teacher'}
+                  savedLabel="✓ Saved"
+                  errorLabel="✕ Not Saved — Retry"
+                />
               </div>
             </div>
           </form>
@@ -968,7 +1327,7 @@ export function BursarManagementPage() {
     password: '',
   })
   const [showCreatePw, setShowCreatePw] = useState(false)
-  const [createBusy, setCreateBusy] = useState(false)
+  const [createSaveState, setCreateSaveState] = useState('idle')
   const [createErr, setCreateErr] = useState('')
 
   // Reset / Recover Password Modal State
@@ -976,8 +1335,12 @@ export function BursarManagementPage() {
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [showResetPw, setShowResetPw] = useState(false)
-  const [resetBusy, setResetBusy] = useState(false)
+  const [resetSaveState, setResetSaveState] = useState('idle')
   const [resetErr, setResetErr] = useState('')
+
+  // Confirm Deactivate/Reactivate Modal State
+  const [toggleTarget, setToggleTarget] = useState(null)
+  const [toggleBusy, setToggleBusy] = useState(false)
 
   // Success Credential Card Modal
   const [credentialCard, setCredentialCard] = useState(null)
@@ -1015,12 +1378,14 @@ export function BursarManagementPage() {
     e.preventDefault()
     setCreateErr('')
     if (!createForm.username || !createForm.password) {
+      setCreateSaveState('error')
       return setCreateErr('Username and password are required.')
     }
     if (createForm.password.length < 8) {
+      setCreateSaveState('error')
       return setCreateErr('Password must be at least 8 characters long.')
     }
-    setCreateBusy(true)
+    setCreateSaveState('saving')
     try {
       const payload = {
         ...createForm,
@@ -1028,27 +1393,32 @@ export function BursarManagementPage() {
         role: 'BURSAR',
         is_active: true,
       }
-      const res = await api.post('/auth/users/', payload)
-      setShowCreate(false)
-      setCredentialCard({
-        title: 'Bursar Account Created Successfully',
-        username: payload.username,
-        password: payload.password,
-        fullName: `${payload.first_name} ${payload.last_name}`.trim() || payload.username,
-        note: 'Share these credentials securely with the Bursar. They can log in at the main login page or /bursar/login to manage finances.',
-      })
-      setCreateForm({ username: '', first_name: '', last_name: '', email: '', phone: '', password: '' })
-      loadBursars()
+      await api.post('/auth/users/', payload)
+      setCreateSaveState('saved')
+      emitToast(`Bursar account "${payload.username}" created successfully.`, 'success')
+      setTimeout(() => {
+        setShowCreate(false)
+        setCreateSaveState('idle')
+        setCredentialCard({
+          title: 'Bursar Account Created Successfully',
+          username: payload.username,
+          password: payload.password,
+          fullName: `${payload.first_name} ${payload.last_name}`.trim() || payload.username,
+          note: 'Share these credentials securely with the Bursar. They can log in at the main login page or /bursar/login to manage finances.',
+        })
+        setCreateForm({ username: '', first_name: '', last_name: '', email: '', phone: '', password: '' })
+        loadBursars()
+      }, 350)
     } catch (err) {
-      setCreateErr(
+      const msg =
         err.response?.data?.username?.[0] ||
         err.response?.data?.password?.[0] ||
         err.response?.data?.detail ||
         errorMessage(err) ||
         'Failed to create bursar account.'
-      )
-    } finally {
-      setCreateBusy(false)
+      setCreateSaveState('error')
+      setCreateErr(msg)
+      emitToast(`Not saved: ${msg}`, 'error')
     }
   }
 
@@ -1056,55 +1426,68 @@ export function BursarManagementPage() {
     e.preventDefault()
     setResetErr('')
     if (!newPassword) {
+      setResetSaveState('error')
       return setResetErr('Please enter a new password.')
     }
     if (newPassword.length < 8) {
+      setResetSaveState('error')
       return setResetErr('Password must be at least 8 characters long.')
     }
     if (newPassword !== confirmPassword) {
+      setResetSaveState('error')
       return setResetErr('Passwords do not match.')
     }
-    setResetBusy(true)
+    setResetSaveState('saving')
     try {
       await api.post(`/auth/users/${resetBursar.id}/reset_password/`, {
         new_password: newPassword,
       })
       const targetBursar = resetBursar
-      setResetBursar(null)
-      setCredentialCard({
-        title: 'Password Successfully Changed / Recovered',
-        username: targetBursar.username,
-        password: newPassword,
-        fullName: targetBursar.full_name || targetBursar.username,
-        note: 'The bursar password has been updated safely. Past payment receipts, student account transactions, and financial audit logs recorded by this bursar remain untouched.',
-      })
-      setNewPassword('')
-      setConfirmPassword('')
-      loadBursars()
+      setResetSaveState('saved')
+      emitToast(`Password updated for "${targetBursar.username}".`, 'success')
+      setTimeout(() => {
+        setResetBursar(null)
+        setResetSaveState('idle')
+        setCredentialCard({
+          title: 'Password Successfully Changed / Recovered',
+          username: targetBursar.username,
+          password: newPassword,
+          fullName: targetBursar.full_name || targetBursar.username,
+          note: 'The bursar password has been updated safely. Past payment receipts, student account transactions, and financial audit logs recorded by this bursar remain untouched.',
+        })
+        setNewPassword('')
+        setConfirmPassword('')
+        loadBursars()
+      }, 350)
     } catch (err) {
-      setResetErr(
+      const msg =
         err.response?.data?.new_password?.[0] ||
         err.response?.data?.detail ||
         errorMessage(err) ||
         'Failed to update password.'
-      )
-    } finally {
-      setResetBusy(false)
+      setResetSaveState('error')
+      setResetErr(msg)
+      emitToast(`Not saved: ${msg}`, 'error')
     }
   }
 
-  const handleToggleActive = async (bursar) => {
-    const willDeactivate = bursar.is_active
-    const confirmMsg = willDeactivate
-      ? `Deactivate account for "${bursar.full_name || bursar.username}"? They will no longer be able to log in, but all their previous financial receipts and records will be preserved.`
-      : `Reactivate account for "${bursar.full_name || bursar.username}"?`
-    if (!window.confirm(confirmMsg)) return
+  const handleToggleActive = (bursar) => {
+    setToggleTarget(bursar)
+  }
 
+  const executeToggleActive = async () => {
+    if (!toggleTarget) return
+    setToggleBusy(true)
     try {
-      await api.patch(`/auth/users/${bursar.id}/`, { is_active: !bursar.is_active })
+      await api.patch(`/auth/users/${toggleTarget.id}/`, { is_active: !toggleTarget.is_active })
+      emitToast(`Account "${toggleTarget.username}" ${toggleTarget.is_active ? 'deactivated' : 'reactivated'}.`, 'success')
+      setToggleTarget(null)
       loadBursars()
     } catch (err) {
-      alert(errorMessage(err) || 'Failed to update account status.')
+      emitToast(errorMessage(err) || 'Failed to update account status.', 'error')
+      setToggleTarget(null)
+    } finally {
+      setToggleBusy(false)
     }
   }
 
@@ -1112,12 +1495,12 @@ export function BursarManagementPage() {
     const text = `School SMS Bursar Credentials:\nUsername: ${cred.username}\nPassword: ${cred.password}\nSign in at: ${window.location.origin}/login (Sign in as Bursar) or ${window.location.origin}/bursar/login`
     if (navigator.clipboard) {
       navigator.clipboard.writeText(text).then(() => {
-        alert('Credentials copied to clipboard!')
+        emitToast('Credentials copied to clipboard!', 'success')
       }).catch(() => {
-        prompt('Copy credentials:', text)
+        emitToast('Could not copy automatically. Please copy the credentials shown.', 'warning')
       })
     } else {
-      prompt('Copy credentials:', text)
+      emitToast('Please select and copy the credentials shown above.', 'info')
     }
   }
 
@@ -1138,62 +1521,51 @@ export function BursarManagementPage() {
 
   return (
     <div className="stack" style={{ gap: 20 }}>
+      <MobileHeaderMenu
+        title="Bursars — Actions"
+        items={[
+          { label: 'Refresh list', icon: '↻', onClick: loadBursars },
+        ]}
+        ariaLabel="Bursar management actions"
+      />
       {/* Header and overview */}
       <div className="panel" style={{ background: 'var(--surface)' }}>
         <div className="row spread" style={{ flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
           <div>
-            <h2 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span>💼</span> Bursars & Cashiers Management
-            </h2>
-            <p className="muted" style={{ margin: '4px 0 0 0', fontSize: 13, maxWidth: 760 }}>
-              Create bursar accounts, manage credentials, and safely recover passwords. Updating passwords
-              never affects previous fee receipts, student ledger transactions, or audit logs recorded by the bursar.
+            <h2 style={{ margin: 0 }}>Bursars & Cashiers</h2>
+            <p className="muted" style={{ margin: '4px 0 0 0', fontSize: 13 }}>
+              {activeCount} active · {inactiveCount} deactivated · {totalCount} total
             </p>
           </div>
-          <button
-            type="button"
-            className="btn primary"
-            onClick={() => {
-              setShowCreate(true)
-              setCreateErr('')
-              setCreateForm({
-                username: '',
-                first_name: '',
-                last_name: '',
-                email: '',
-                phone: '',
-                password: generatePassword(),
-              })
-            }}
-          >
-            + Create Bursar Account
-          </button>
-        </div>
-
-        {/* Stats Row */}
-        <div className="row" style={{ gap: 16, marginTop: 16, flexWrap: 'wrap' }}>
-          <div className="card" style={{ flex: '1 1 180px', padding: '12px 16px', background: 'var(--bg)' }}>
-            <div className="muted" style={{ fontSize: 12 }}>Total Accounts</div>
-            <div style={{ fontSize: 24, fontWeight: 700, color: 'var(--primary)' }}>{totalCount}</div>
+          <div className="row" style={{ gap: 8 }}>
+            <button
+              type="button"
+              className="btn save-green"
+              onClick={() => {
+                setShowCreate(true)
+                setCreateErr('')
+                setCreateSaveState('idle')
+                setCreateForm({
+                  username: '',
+                  first_name: '',
+                  last_name: '',
+                  email: '',
+                  phone: '',
+                  password: generatePassword(),
+                })
+              }}
+            >
+              + Create Bursar
+            </button>
+            <div className="desktop-only-control">
+              <OverflowMenu
+                ariaLabel="Bursar management actions"
+                items={[
+                  { label: 'Refresh list', icon: '↻', onClick: loadBursars },
+                ]}
+              />
+            </div>
           </div>
-          <div className="card" style={{ flex: '1 1 180px', padding: '12px 16px', background: 'var(--bg)' }}>
-            <div className="muted" style={{ fontSize: 12 }}>Active Cashiers</div>
-            <div style={{ fontSize: 24, fontWeight: 700, color: '#2e7d32' }}>{activeCount}</div>
-          </div>
-          <div className="card" style={{ flex: '1 1 180px', padding: '12px 16px', background: 'var(--bg)' }}>
-            <div className="muted" style={{ fontSize: 12 }}>Deactivated</div>
-            <div style={{ fontSize: 24, fontWeight: 700, color: 'var(--muted)' }}>{inactiveCount}</div>
-          </div>
-        </div>
-      </div>
-
-      {/* Info notice about separate dashboard & data integrity */}
-      <div className="alert info" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-        <span style={{ fontSize: 22 }}>🛡️</span>
-        <div>
-          <b>Dedicated Finance Dashboard:</b> Bursars sign in and work strictly within their own Finance Management
-          Dashboard (<code>/bursar</code>). Changing or recovering passwords updates login authentication securely without
-          affecting any past collections, receipt numbers, or audit trail data.
         </div>
       </div>
 
@@ -1394,12 +1766,15 @@ export function BursarManagementPage() {
             </div>
 
             <div className="row spread" style={{ marginTop: 12 }}>
-              <button type="button" className="btn ghost" onClick={() => setShowCreate(false)}>
+              <button type="button" className="btn" onClick={() => setShowCreate(false)}>
                 Cancel
               </button>
-              <button type="submit" className="btn primary" disabled={createBusy}>
-                {createBusy ? 'Creating…' : 'Create Bursar Account'}
-              </button>
+              <SaveButton
+                state={createSaveState}
+                idleLabel="Create Bursar Account"
+                savedLabel="✓ Saved"
+                errorLabel="✕ Not Saved — Retry"
+              />
             </div>
           </form>
         </Modal>
@@ -1471,15 +1846,34 @@ export function BursarManagementPage() {
             </div>
 
             <div className="row spread" style={{ marginTop: 12 }}>
-              <button type="button" className="btn ghost" onClick={() => setResetBursar(null)}>
+              <button type="button" className="btn" onClick={() => setResetBursar(null)}>
                 Cancel
               </button>
-              <button type="submit" className="btn primary" disabled={resetBusy}>
-                {resetBusy ? 'Updating Password…' : 'Update Bursar Password'}
-              </button>
+              <SaveButton
+                state={resetSaveState}
+                idleLabel="Save Changes"
+                savedLabel="✓ Saved"
+                errorLabel="✕ Not Saved — Retry"
+              />
             </div>
           </form>
         </Modal>
+      )}
+
+      {toggleTarget && (
+        <ConfirmModal
+          title={toggleTarget.is_active ? 'Deactivate Bursar Account' : 'Reactivate Bursar Account'}
+          message={
+            toggleTarget.is_active
+              ? `Deactivate account for "${toggleTarget.full_name || toggleTarget.username}"? They will no longer be able to log in, but all previous receipts and financial records will be preserved.`
+              : `Reactivate account for "${toggleTarget.full_name || toggleTarget.username}"?`
+          }
+          confirmLabel={toggleTarget.is_active ? 'Deactivate' : 'Reactivate'}
+          danger={toggleTarget.is_active}
+          busy={toggleBusy}
+          onConfirm={executeToggleActive}
+          onClose={() => setToggleTarget(null)}
+        />
       )}
 
       {/* Modal: Credential Card (for newly created or recovered accounts) */}

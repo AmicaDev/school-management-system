@@ -1,11 +1,12 @@
-# Deployment guide — GitHub, Vercel (frontend) and Render (backend)
+# Deployment guide — GitHub, Vercel (frontend) and Supabase (database & storage)
 
 ```
-GitHub repo ──► Vercel   builds /frontend  → https://your-app.vercel.app      (static React PWA)
-            └─► Render   builds /backend   → https://school-api.onrender.com   (Django API + PostgreSQL)
+GitHub repo ──► Vercel     builds /frontend  → https://your-app.vercel.app     (static React PWA)
+            ├─► Supabase   PostgreSQL + Storage + project config (supabase/config.toml)
+            └─► API Host   runs /backend Dockerfile connected to Supabase PostgreSQL
 ```
-Vercel hosts the React app. The Django API needs a long-running Python process, PostgreSQL and (optionally) Celery/Redis, so it is deployed on a container
-host. `render.yaml` is included; Railway, Fly.io, a VPS with `docker-compose.prod.yml`, or any Docker host work the same way.
+
+Vercel hosts the React PWA frontend. **Supabase** provides the managed PostgreSQL database, connection pooler, and Storage bucket (`school-media`). Because Django/Gunicorn is a long-running Python WSGI application (and Supabase hosts Postgres, Storage, Auth, and Deno Edge Functions rather than a Python WSGI server), run the `backend/Dockerfile` container on your chosen Docker/Python host pointing `SUPABASE_DB_URL` (or `DATABASE_URL`) at your Supabase PostgreSQL instance.
 
 ## 1. Publish the repository to GitHub (PowerShell)
 This project is already a Git repository. Review its current branch, history, changes, and remote before pushing; do not reinitialize it or stage ignored local data.
@@ -18,51 +19,75 @@ git remote -v
 git ls-remote --heads origin
 ```
 
-The configured repository is `https://github.com/AmicaDev/school-management-system.git`. If `origin` is missing, add that URL with `git remote add origin https://github.com/AmicaDev/school-management-system.git`. If the GitHub repository already has commits, inspect and integrate its history before pushing; never force-push. Push only when the remote is empty or the local `main` is a safe fast-forward:
+The configured repository is `https://github.com/AmicaDev/school-management-system.git`. Push only when the remote is empty or local `main` is a safe fast-forward:
 
 ```powershell
 git push -u origin main
 ```
 
-`.env` files are git-ignored. The workflow in `.github/workflows/ci.yml` runs backend tests (PostgreSQL) and the frontend build on every push.
+`.env` files are git-ignored. `.github/workflows/ci.yml` runs backend tests (PostgreSQL) and the frontend build on every push.
 
-## 2. Deploy the API on Render
-1. Render → **New → Blueprint** → select the repository. It reads `render.yaml` and creates the web service and a PostgreSQL database.
-2. When prompted, fill in:
-   - `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`, `FRONTEND_URL` → your Vercel URL (you can put a placeholder first and update after step 3).
-   - `BOOTSTRAP_ADMIN_USERNAME / EMAIL / PASSWORD` (and optionally `BOOTSTRAP_DEVELOPER_*`) → a **strong** password (12+ characters). These create the first accounts on first start.
-3. The required database migrations are committed in the repository. Keep `AUTO_MAKEMIGRATIONS=False`; the backend entrypoint applies them with `migrate`.
-4. After the first successful start, **delete the `BOOTSTRAP_*` variables**.
-5. Check `https://<service>.onrender.com/api/v1/developer/status/` returns `{"maintenance": false, ...}`.
+## 2. Set up Supabase (PostgreSQL & Storage)
+1. Create a project in [Supabase](https://supabase.com/dashboard).
+2. Under **Project Settings → Database → Connection string**, copy your PostgreSQL URI:
+   - **Direct / Session Pooler (port `5432`)** — recommended for running `manage.py migrate` and normal Django workloads.
+   - **Transaction Pooler (port `6543`)** — supported automatically: `backend/config/settings.py` sets `CONN_MAX_AGE=0` and `DISABLE_SERVER_SIDE_CURSORS=True` when port `6543` or `DATABASE_POOLER_MODE=transaction` is used.
+3. Under **Storage**, create a bucket named `school-media` (matching `supabase/config.toml`; allowed MIME types: `image/png`, `image/jpeg`, `image/webp`, max 2 MiB for school/hero images).
+4. Record your Supabase environment variables for the backend:
+   - `SUPABASE_DB_URL` (or `DATABASE_URL`) → Supabase PostgreSQL URI
+   - `DATABASE_SSL_REQUIRE=True` (also enabled automatically for `*.supabase.co` / `*.supabase.com` hosts)
+   - `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET=school-media`
+   - Optional S3-compatible storage credentials: `SUPABASE_S3_ENDPOINT_URL`, `SUPABASE_S3_REGION`, `SUPABASE_S3_ACCESS_KEY_ID`, `SUPABASE_S3_SECRET_ACCESS_KEY`
+5. Apply committed Django migrations against Supabase PostgreSQL:
+   ```powershell
+   Set-Location backend
+   $env:SUPABASE_DB_URL = "<your-supabase-session-or-direct-uri>"
+   python manage.py migrate --noinput
+   ```
 
-Notes for free plans: web services sleep when idle (first request is slow), the disk is ephemeral (uploaded logos/photos and generated ZIPs are lost on redeploy —
-add a persistent disk or move uploads to object storage for production) and free databases expire after 30 days. For a real school use paid plans, or point
-`DATABASE_URL` at Neon/Supabase (`DATABASE_SSL_REQUIRE=True`).
+## 3. Deploy the Django API container
+Build and run `backend/Dockerfile` on any Docker/container host with:
+- `DJANGO_SECRET_KEY` (strong random secret)
+- `DJANGO_DEBUG=False`
+- `DJANGO_ENVIRONMENT=production`
+- `BACKEND_PUBLIC_HOST` (your backend's public domain, e.g. `api.yourschool.org`)
+- `SUPABASE_DB_URL` (or `DATABASE_URL`) and `SUPABASE_URL` / keys from step 2
+- `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`, `FRONTEND_URL` → your Vercel URL (no trailing slash)
+- `AUTO_MAKEMIGRATIONS=False` (migrations are committed and applied via `migrate`)
+- `SERVE_MEDIA=True` (if serving uploaded media directly from Django rather than Supabase Storage/CDN)
+- `WEB_CONCURRENCY=1` (when running without `REDIS_URL` so maintenance-mode state is shared)
+- First start only: `BOOTSTRAP_ADMIN_USERNAME`, `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_PASSWORD` (and optionally `BOOTSTRAP_DEVELOPER_*`). **Delete these variables after the first successful start.**
 
-## 3. Deploy the frontend on Vercel
-1. Vercel → **Add New Project** → import the repository → set **Root Directory** to `frontend` (recommended; `frontend/vercel.json` supplies the Vite build, API/media proxy, SPA fallback, cache and security headers). A root-level `vercel.json` is also provided for Vercel projects whose Root Directory is the repository root.
-2. Do not set `VITE_API_BASE_URL` in Vercel. Production builds use same-origin `/api/v1` requests, which Vercel proxies to Render; this avoids client-device DNS and cross-origin CORS dependencies. Local development can still set `VITE_API_BASE_URL` if needed.
-3. Deploy, then copy the Vercel URL into the Render variables `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS` and `FRONTEND_URL` (no trailing slash) and redeploy the API. These settings remain useful for other direct API clients and Django admin.
-4. Open the site over HTTPS; the browser offers **Install app** (PWA). The service worker is only active in production builds.
+Verify the health endpoint:
+`https://<your-backend-host>/api/v1/developer/status/` → `{"maintenance": false, ...}`.
 
-The backend adds the exact hostname from `FRONTEND_URL` to Django's allowed hosts so Vercel's same-origin `/api/v1/*` proxy can reach the API. The committed Vercel rewrites proxy both `/api/v1/*` and `/media/*` to the Render service before the SPA catch-all. Set the rewrite destination to your Render service hostname if it changes.
+## 4. Deploy the frontend on Vercel
+1. Vercel → **Add New Project** → import the repository → set **Root Directory** to `frontend` (`frontend/vercel.json` configures Vite build, SPA fallback, caching, and security headers; a root-level `vercel.json` is also provided).
+2. In `frontend/vercel.json` (and root `vercel.json`), replace `YOUR_BACKEND_HOST` in the `/api/v1/*` and `/media/*` routes with your deployed backend hostname (no trailing slash).
+3. Do not set `VITE_API_BASE_URL` to a separate domain in Vercel production builds when using the same-origin proxy. Optional public Supabase vars (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`) may be set if needed — **never** expose `SUPABASE_SERVICE_ROLE_KEY` in frontend env vars.
+4. Deploy, then ensure `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`, and `FRONTEND_URL` on the backend match your Vercel URL exactly.
 
 ### Developer dashboard: administrator accounts
-After deploying the backend and applying migrations, sign in to the existing authenticated developer account and open **Admin accounts**. This API is enabled only on the Render production service connected to the configured `school_db` PostgreSQL database. It does not accept a database URL or operate from local development or Codespaces.
+After deploying the backend and applying migrations, sign in as a developer and open **Admin accounts**. This API is enabled only when `DJANGO_DEBUG=False`, `DJANGO_ENVIRONMENT=production`, and Django is connected to a Supabase PostgreSQL host (`*.supabase.co` or `*.supabase.com`). It cannot modify local or development databases.
 
-Create admins with a username, email, and password; the server validates and hashes the password. Existing admins can be deactivated and recovered only for 30 days after recorded deactivation. Deleted accounts and older deactivations are not recoverable through this feature. All management actions are audited. Django Admin remains at `https://<service>.onrender.com/django-admin/`; ordinary school admins need Django `is_staff` access to use that separate interface.
+All management actions are audited. Django Admin remains at `https://<your-backend-host>/django-admin/`.
 
-## 4. Migrations
-The model-bearing apps’ migration files are included. On first deployment and each subsequent release, the backend entrypoint runs `python manage.py migrate --noinput`. Locally, validate migration state with `python manage.py makemigrations --check --dry-run`. For future model changes, generate and review migrations locally, commit them with the model change, then deploy; keep `AUTO_MAKEMIGRATIONS=False`.
+## 5. Migrations
+Keep `AUTO_MAKEMIGRATIONS=False` in production. Validate migrations locally with `python manage.py makemigrations --check --dry-run`. Commit new migrations alongside model changes and apply them with `python manage.py migrate --noinput`.
 
-## 5. Docker on your own server (PowerShell)
-Run `Copy-Item .env.example .env` (set `DJANGO_SECRET_KEY`, `DATABASE_*`, `DJANGO_DEBUG=False`, `DJANGO_ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`), then
-`docker compose -f docker-compose.prod.yml up -d --build`. Nginx serves the built SPA and proxies `/api`, `/media`. Put TLS (Caddy/Traefik/certbot) in front.
-Create users with the `BOOTSTRAP_*` variables or `docker compose -f docker-compose.prod.yml exec backend python manage.py create_initial_user --role ADMIN --username ... --email ...`.
+## 6. Docker on your own server (PowerShell)
+Run `Copy-Item .env.example .env`, populate `DJANGO_SECRET_KEY`, `SUPABASE_DB_URL` (or local `DATABASE_*`), `DJANGO_DEBUG=False`, `DJANGO_ALLOWED_HOSTS`, and `CORS_ALLOWED_ORIGINS`, then:
+```powershell
+docker compose -f docker-compose.prod.yml up -d --build
+```
+Put TLS (Caddy/Traefik/certbot) in front. Create initial users via `BOOTSTRAP_*` or:
+```powershell
+docker compose -f docker-compose.prod.yml exec backend python manage.py create_initial_user --role ADMIN --username ... --email ...
+```
 
-## 6. Production checklist
-- `DJANGO_DEBUG=False`, unique `DJANGO_SECRET_KEY`, correct `DJANGO_ALLOWED_HOSTS` / CORS origins.
-- Back up PostgreSQL (`pg_dump`) and uploaded media on a schedule.
-- With several web workers, set `REDIS_URL` so maintenance mode and caching are shared between processes.
-- Set a real `EMAIL_BACKEND` (SMTP) for password-reset emails.
-- Bump `VERSION` in `frontend/public/sw.js` when you ship a new frontend so installed apps show the "Update now" banner.
+## 7. Production checklist
+- `DJANGO_DEBUG=False`, `DJANGO_ENVIRONMENT=production`, unique `DJANGO_SECRET_KEY`, correct `DJANGO_ALLOWED_HOSTS` / `BACKEND_PUBLIC_HOST` / CORS origins.
+- Verify Supabase database backups / PITR and configure persistent Storage (`school-media`) for uploaded media.
+- With several web workers, set `REDIS_URL` so maintenance mode and caching are shared.
+- Configure a real SMTP `EMAIL_BACKEND` for password-reset emails.
+- Bump `VERSION` in `frontend/public/sw.js` when shipping a new frontend release.

@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, errorMessage, items } from '../services/api'
 import { useFetch } from '../hooks/useFetch'
 import { useAuth } from '../contexts/AuthContext'
+import { emitToast } from '../contexts/AppContext'
 import { Alert, Badge, Empty, ErrorState, Modal, Skeleton, Table, fmtDate, fmtDateTime } from '../components/ui'
 import { useTerms } from './Shared'
 import ResourcePage from './ResourcePage'
@@ -260,7 +261,7 @@ function PendingCategoryApprovals() {
       await api.post(`/finance/categories/${id}/approve/`)
       reload()
     } catch (e) {
-      alert(errorMessage(e))
+      emitToast(errorMessage(e), 'error')
     } finally {
       setApproving(null)
     }
@@ -1437,7 +1438,7 @@ export function FinancialReportsPage() {
         >
           {/* Header */}
           <div style={{ textAlign: 'center', borderBottom: '2px solid #333', paddingBottom: 14 }}>
-            <h2 style={{ margin: 0, textTransform: 'uppercase' }}>{data.school_name || "KIYINGI MEMORIAL SECONDARY SCHOOL"}</h2>
+            <h2 style={{ margin: 0, textTransform: 'uppercase' }}>{data.school_name || "SCHOOL MANAGEMENT SYSTEM"}</h2>
             <div style={{ fontSize: 13, color: '#555', marginTop: 4 }}>
               TERM FINANCIAL RECONCILIATION STATEMENT · {data.term_name || 'TERM'}
             </div>

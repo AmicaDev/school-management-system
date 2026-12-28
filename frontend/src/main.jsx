@@ -6,7 +6,7 @@ import { AuthProvider } from './contexts/AuthContext'
 import { AppProvider } from './contexts/AppContext'
 import { reportClientError } from './services/api'
 import './styles/index.css'
-import badgeImg from './assets/IMG-20261010-WA0012.jpg'
+import badgeImg from './assets/Amicable1.jpg'
 
 class Boundary extends Component {
   state = { failed: false }
@@ -22,8 +22,8 @@ function Splash() {
   return (
     <div className="splash" role="status" aria-label="Loading school management system">
       <div className="splash-inner">
-        <img src={badgeImg} alt="Kiyingi Memorial Secondary School" className="splash-badge" />
-        <p className="splash-slogan">Welcome back to Kiyingi Memorial SS Managemnt System</p>
+        <img src={badgeImg} alt="School Management System" className="splash-badge" />
+        <p className="splash-slogan">Welcome back to School Management System</p>
       </div>
     </div>
   )

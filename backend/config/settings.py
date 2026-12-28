@@ -27,8 +27,8 @@ if not SECRET_KEY:
         raise RuntimeError("DJANGO_SECRET_KEY must be set when DEBUG is False.")
 
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1")
-if os.environ.get("RENDER_EXTERNAL_HOSTNAME"):  # set automatically by Render
-    ALLOWED_HOSTS.append(os.environ["RENDER_EXTERNAL_HOSTNAME"])
+if os.environ.get("BACKEND_PUBLIC_HOST"):
+    ALLOWED_HOSTS.append(os.environ["BACKEND_PUBLIC_HOST"].strip())
 FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:5173")
 _frontend_host = urlparse(FRONTEND_URL).hostname
 if _frontend_host and _frontend_host not in ALLOWED_HOSTS:
@@ -66,18 +66,42 @@ TEMPLATES = [{
         "django.contrib.messages.context_processors.messages"]},
 }]
 
+def _is_supabase_host(host: str) -> bool:
+    h = (host or "").lower()
+    return h.endswith(".supabase.co") or h.endswith(".supabase.com")
+
+
 def _database_from_url(url):
     u = urlparse(url)
-    cfg = {"ENGINE": "django.db.backends.postgresql", "NAME": u.path.lstrip("/"), "USER": unquote(u.username or ""),"PASSWORD": unquote(u.password or ""), "HOST": u.hostname or "", "PORT": str(u.port or 5432), "CONN_MAX_AGE": 60, "CONN_HEALTH_CHECKS": True}
-    if os.environ.get("DATABASE_SSL_REQUIRE", "False").lower() == "true":
+    host = u.hostname or ""
+    port = str(u.port or 5432)
+    pooler_mode = os.environ.get("DATABASE_POOLER_MODE", "").lower()
+    is_transaction_pooler = pooler_mode == "transaction" or (_is_supabase_host(host) and port == "6543")
+    conn_max_age = int(os.environ.get("DATABASE_CONN_MAX_AGE", "0" if is_transaction_pooler else "60"))
+    cfg = {
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": u.path.lstrip("/") or "postgres",
+        "USER": unquote(u.username or ""),
+        "PASSWORD": unquote(u.password or ""),
+        "HOST": host,
+        "PORT": port,
+        "CONN_MAX_AGE": conn_max_age,
+        "CONN_HEALTH_CHECKS": True,
+    }
+    if is_transaction_pooler:
+        cfg["DISABLE_SERVER_SIDE_CURSORS"] = True
+    ssl_env = os.environ.get("DATABASE_SSL_REQUIRE")
+    require_ssl = (_is_supabase_host(host) if ssl_env is None or ssl_env == "" else ssl_env.lower() == "true")
+    if require_ssl:
         cfg["OPTIONS"] = {"sslmode": "require"}
     return cfg
 
 
+_db_url = os.environ.get("SUPABASE_DB_URL") or os.environ.get("DATABASE_URL")
 if "test" in sys.argv and not os.environ.get("TEST_WITH_POSTGRES"):
     DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"}}
-elif os.environ.get("DATABASE_URL"):  # e.g. Render / Railway / Neon connection string
-    DATABASES = {"default": _database_from_url(os.environ["DATABASE_URL"])}
+elif _db_url:  # Supabase PostgreSQL (direct or pooler connection string)
+    DATABASES = {"default": _database_from_url(_db_url)}
 else:
     DATABASES = {"default": {
         "ENGINE": "django.db.backends.postgresql",
@@ -86,9 +110,19 @@ else:
         "PASSWORD": os.environ.get("DATABASE_PASSWORD", ""),
         "HOST": os.environ.get("DATABASE_HOST", "localhost"),
         "PORT": os.environ.get("DATABASE_PORT", "5432"),
-        "CONN_MAX_AGE": 60,
+        "CONN_MAX_AGE": int(os.environ.get("DATABASE_CONN_MAX_AGE", "60")),
         "CONN_HEALTH_CHECKS": True,
     }}
+
+# Supabase project & Storage configuration (used for persistent media / integrations)
+SUPABASE_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
+SUPABASE_ANON_KEY = os.environ.get("SUPABASE_ANON_KEY", "")
+SUPABASE_SERVICE_ROLE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
+SUPABASE_STORAGE_BUCKET = os.environ.get("SUPABASE_STORAGE_BUCKET", "school-media")
+SUPABASE_S3_ENDPOINT_URL = os.environ.get("SUPABASE_S3_ENDPOINT_URL", "")
+SUPABASE_S3_REGION = os.environ.get("SUPABASE_S3_REGION", "")
+SUPABASE_S3_ACCESS_KEY_ID = os.environ.get("SUPABASE_S3_ACCESS_KEY_ID", "")
+SUPABASE_S3_SECRET_ACCESS_KEY = os.environ.get("SUPABASE_S3_SECRET_ACCESS_KEY", "")
 
 AUTH_USER_MODEL = "users.User"
 AUTH_PASSWORD_VALIDATORS = [

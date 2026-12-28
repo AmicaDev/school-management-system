@@ -23,41 +23,33 @@ PW = "Str0ng-Test-Pass!9"
 class ProductionAdminDatabaseGuardTests(SimpleTestCase):
     @override_settings(
         DEBUG=False,
-        ENVIRONMENT="development",
+        ENVIRONMENT="production",
         DATABASES={"default": {
             "ENGINE": "django.db.backends.postgresql",
-            "NAME": "render_production_database",
-            "HOST": "dpg-production-a",
+            "NAME": "postgres",
+            "HOST": "db.exampleproject.supabase.co",
         }},
     )
-    @patch.dict("os.environ", {
-        "RENDER_EXTERNAL_HOSTNAME": "school-api.onrender.com",
-        "RENDER_SERVICE_ID": "",
-    })
     @patch("apps.users.views.connection.vendor", "postgresql")
-    def test_allows_render_database_with_service_assigned_database_name(self):
+    def test_allows_supabase_direct_production_database(self):
         from apps.users.views import DeveloperAdminAccountViewSet
 
-        DeveloperAdminAccountViewSet._assert_render_production_database()
+        DeveloperAdminAccountViewSet._assert_production_database()
 
     @override_settings(
         DEBUG=False,
         ENVIRONMENT="production",
         DATABASES={"default": {
             "ENGINE": "django.db.backends.postgresql",
-            "NAME": "school_db",
-            "HOST": "dpg-production-a.oregon-postgres.render.com",
+            "NAME": "postgres",
+            "HOST": "aws-0-eu-central-1.pooler.supabase.com",
         }},
     )
-    @patch.dict("os.environ", {
-        "RENDER_EXTERNAL_HOSTNAME": "school-api.onrender.com",
-        "RENDER_SERVICE_ID": "",
-    })
     @patch("apps.users.views.connection.vendor", "postgresql")
-    def test_allows_render_external_school_database(self):
+    def test_allows_supabase_pooler_production_database(self):
         from apps.users.views import DeveloperAdminAccountViewSet
 
-        DeveloperAdminAccountViewSet._assert_render_production_database()
+        DeveloperAdminAccountViewSet._assert_production_database()
 
     @override_settings(
         DEBUG=False,
@@ -68,40 +60,32 @@ class ProductionAdminDatabaseGuardTests(SimpleTestCase):
             "HOST": "db.example.com",
         }},
     )
-    @patch.dict("os.environ", {
-        "RENDER_EXTERNAL_HOSTNAME": "school-api.onrender.com",
-        "RENDER_SERVICE_ID": "",
-    })
     @patch("apps.users.views.connection.vendor", "postgresql")
-    def test_rejects_non_render_database(self):
+    def test_rejects_non_supabase_database(self):
         from rest_framework.exceptions import ValidationError
 
         from apps.users.views import DeveloperAdminAccountViewSet
 
-        with self.assertRaisesMessage(ValidationError, "production Render service"):
-            DeveloperAdminAccountViewSet._assert_render_production_database()
+        with self.assertRaisesMessage(ValidationError, "production Supabase backend"):
+            DeveloperAdminAccountViewSet._assert_production_database()
 
     @override_settings(
         DEBUG=True,
         ENVIRONMENT="development",
         DATABASES={"default": {
             "ENGINE": "django.db.backends.postgresql",
-            "NAME": "school_db",
-            "HOST": "dpg-production-a",
+            "NAME": "postgres",
+            "HOST": "db.exampleproject.supabase.co",
         }},
     )
-    @patch.dict("os.environ", {
-        "RENDER_EXTERNAL_HOSTNAME": "school-api.onrender.com",
-        "RENDER_SERVICE_ID": "",
-    })
     @patch("apps.users.views.connection.vendor", "postgresql")
-    def test_rejects_render_database_when_debug_is_enabled(self):
+    def test_rejects_supabase_database_when_debug_is_enabled(self):
         from rest_framework.exceptions import ValidationError
 
         from apps.users.views import DeveloperAdminAccountViewSet
 
-        with self.assertRaisesMessage(ValidationError, "production Render service"):
-            DeveloperAdminAccountViewSet._assert_render_production_database()
+        with self.assertRaisesMessage(ValidationError, "production Supabase backend"):
+            DeveloperAdminAccountViewSet._assert_production_database()
 
 
 def mk(username, role, **kw):
@@ -392,7 +376,7 @@ class DeveloperAdminAccountTests(Base):
     def setUp(self):
         super().setUp()
         self.production_database_guard = patch(
-            "apps.users.views.DeveloperAdminAccountViewSet._assert_render_production_database"
+            "apps.users.views.DeveloperAdminAccountViewSet._assert_production_database"
         )
         self.production_database_guard.start()
         self.addCleanup(self.production_database_guard.stop)
@@ -420,7 +404,7 @@ class DeveloperAdminAccountTests(Base):
         self.production_database_guard.stop()
         response = self.client.get(self.endpoint)
         self.assertEqual(response.status_code, 400)
-        self.assertIn("production Render service", str(response.data))
+        self.assertIn("production Supabase backend", str(response.data))
 
     def test_developer_can_create_list_deactivate_and_recover_admin(self):
         self.login_developer()

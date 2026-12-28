@@ -93,7 +93,7 @@ class Stream(models.Model):
     school_class = models.ForeignKey(SchoolClass, on_delete=models.PROTECT, related_name="streams")
     name = models.CharField(max_length=30)
     class_teacher = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
-                                      related_name="class_streams", limit_choices_to={"role": "TEACHER"})
+                                    related_name="class_streams", limit_choices_to={"role": "TEACHER"})
 
     class Meta:
         ordering = ["school_class__order", "name"]
@@ -183,3 +183,27 @@ class GradeBand(models.Model):
 
     def __str__(self):
         return f"{self.grade} ({self.minimum}-{self.maximum})"
+
+
+MAX_HERO_SLIDES = 6
+
+
+class HeroSlide(models.Model):
+    image = models.ImageField(upload_to="hero_slides/", validators=IMAGE_VALIDATORS)
+    eyebrow = models.CharField(max_length=120, blank=True)
+    title = models.CharField(max_length=160, blank=True)
+    lead = models.CharField(max_length=320, blank=True)
+    order = models.PositiveSmallIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["order", "id"]
+
+    def clean(self):
+        if not self.pk and HeroSlide.objects.count() >= MAX_HERO_SLIDES:
+            raise ValidationError(
+                f"Maximum of {MAX_HERO_SLIDES} hero slides allowed. Remove an existing slide before adding another."
+            )
+
+    def __str__(self):
+        return self.title or f"Hero Slide #{self.pk}"

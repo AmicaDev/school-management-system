@@ -38,11 +38,11 @@ def admin_overview(request):
             "staff": _gender(StaffMember.objects.filter(status="ACTIVE")),
             "attendance_trend": _att_trend(att),
             "term_performance": [{"term": r["term__name"], "year": r["term__year__name"], "average": round(float(r["a"] or 0), 2)}
-                                 for r in ass.values("term__name", "term__year__name", "term__start_date")
-                                 .annotate(a=Avg(PCT)).order_by("term__start_date")],
+                                for r in ass.values("term__name", "term__year__name", "term__start_date")
+                                .annotate(a=Avg(PCT)).order_by("term__start_date")],
             "class_performance": [{"class": r["student__stream__school_class__name"], "average": round(float(r["a"] or 0), 2)}
-                                  for r in ass.values("student__stream__school_class__name")
-                                  .annotate(a=Avg(PCT)).order_by("student__stream__school_class__name")],
+                                for r in ass.values("student__stream__school_class__name")
+                                .annotate(a=Avg(PCT)).order_by("student__stream__school_class__name")],
             "recent_activity": list(AuditLog.objects.exclude(module="developer").exclude(module="auth")
                                     .values("action", "module", "object_repr", "actor_name", "created_at")[:15]),
         }

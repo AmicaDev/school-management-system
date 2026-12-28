@@ -1,47 +1,35 @@
 /**
- * Browser Notification API Service
- * Handles notification permission checks and web notifications.
+ * In-App Notification Service
+ * Routes alerts through visible, in-app toast banners instead of native browser Notification popups.
  */
 
-export const isNotificationSupported = () => {
-  return typeof window !== 'undefined' && 'Notification' in window
+const dispatchToast = (message, kind = 'info', duration = 4000) => {
+  if (typeof window === 'undefined' || !message) return
+  window.dispatchEvent(new CustomEvent('sms:toast', { detail: { message: String(message), kind, duration } }))
 }
 
-export const getNotificationPermission = () => {
-  if (!isNotificationSupported()) return 'unsupported'
-  return Notification.permission
-}
+export const isNotificationSupported = () => true
+
+export const getNotificationPermission = () => 'granted'
 
 export const requestNotificationPermission = async () => {
-  if (!isNotificationSupported()) return 'unsupported'
-  try {
-    const perm = await Notification.requestPermission()
-    return perm
-  } catch (err) {
-    console.warn('Failed to request notification permission:', err)
-    return 'default'
-  }
+  dispatchToast('In-app notifications are enabled inside the application.', 'success')
+  return 'granted'
 }
 
-export const sendBrowserNotification = (title, options = {}) => {
-  if (!isNotificationSupported() || Notification.permission !== 'granted') return null
-  try {
-    const n = new Notification(title, {
-      icon: '/favicon.ico',
-      badge: '/favicon.ico',
-      ...options
-    })
-    return n
-  } catch (err) {
-    console.warn('Failed to display browser notification:', err)
-    return null
-  }
+export const sendInAppNotification = (title, options = {}) => {
+  const text = options.body ? `${title} — ${options.body}` : title
+  dispatchToast(text, options.kind || 'info', options.duration || 4500)
+  return { title, ...options }
 }
+
+// Backward-compatible alias that displays in-app toast notifications instead of native browser popups.
+export const sendBrowserNotification = sendInAppNotification
 
 export default {
   isNotificationSupported,
   getNotificationPermission,
   requestNotificationPermission,
-  sendBrowserNotification
+  sendInAppNotification,
+  sendBrowserNotification,
 }
-

@@ -283,8 +283,8 @@ function ParentFeesBody({ studentId, child }) {
                 <h4 style={{ margin: '0 0 6px 0' }}>🏦 Bank Deposits / EFT</h4>
                 <div style={{ fontSize: 13, lineHeight: 1.6 }}>
                   <div><b>Bank:</b> Centenary Bank / Stanbic Bank</div>
-                  <div><b>Account Name:</b> KIYINGI MEMORIAL S.S</div>
-                  <div><b>Account No:</b> 3100084562</div>
+                  <div><b>Account Name:</b> SCHOOL MS</div>
+                  <div><b>Account No:</b>................</div>
                   <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
                     Use student index number <b>{child?.index_no || '—'}</b> as payment reference.
                   </div>
@@ -295,7 +295,7 @@ function ParentFeesBody({ studentId, child }) {
                 <div style={{ fontSize: 13, lineHeight: 1.6 }}>
                   <div><b>MTN MoMo Pay:</b> <code>*165*3#</code> (Code: 654321)</div>
                   <div><b>Airtel Money Pay:</b> <code>*185*9#</code> (Code: 987654)</div>
-                  <div><b>Merchant Name:</b> KIYINGI MEMORIAL SCHOOL</div>
+                  <div><b>Merchant Name:</b> SCHOOL MS NAME</div>
                   <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
                     Enter <b>{child?.index_no || child?.full_name || 'Student ID'}</b> in Reason/Reference.
                   </div>

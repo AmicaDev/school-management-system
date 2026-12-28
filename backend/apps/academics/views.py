@@ -1,11 +1,13 @@
-from rest_framework import viewsets
+from django.db import transaction
+from rest_framework import status, viewsets
 from rest_framework.decorators import action, api_view, parser_classes, permission_classes
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from apps.audit.mixins import AuditMixin, permanently_delete
 from apps.audit.services import audit
-from apps.users.permissions import AdminWriteAuthenticatedRead, IsSchoolUser
+from apps.users.permissions import AdminWriteAuthenticatedRead, IsAdmin, IsSchoolUser
 
 from . import models as m
 from . import serializers as s
@@ -147,3 +149,44 @@ def school_profile(request):
         audit(request, "UPDATE", "configuration", "School profile")
         return Response(ser.data)
     return Response(s.SchoolProfileSerializer(profile, context={"request": request}).data)
+
+
+class HeroSlideViewSet(viewsets.ModelViewSet):
+    """Publicly readable homepage hero slides; only admins may add, edit, or remove (max 6)."""
+    queryset = m.HeroSlide.objects.all()
+    serializer_class = s.HeroSlideSerializer
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+    pagination_class = None
+
+    def get_permissions(self):
+        if self.action in ("list", "retrieve"):
+            return [AllowAny()]
+        return [IsAdmin()]
+
+    def create(self, request, *args, **kwargs):
+        with transaction.atomic():
+            if m.SchoolProfile.objects.exists():
+                m.SchoolProfile.objects.select_for_update().first()
+            if m.HeroSlide.objects.count() >= m.MAX_HERO_SLIDES:
+                return Response(
+                    {"detail": f"Maximum of {m.MAX_HERO_SLIDES} hero slides allowed. Remove an existing slide before adding another."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            serializer = self.get_serializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            self.perform_create(serializer)
+            headers = self.get_success_headers(serializer.data)
+            return Response(serializer.data, status=status.HTTP_201_CREATED, headers=headers)
+
+    def perform_create(self, serializer):
+        obj = serializer.save()
+        audit(self.request, "CREATE", "configuration", f"Hero slide: {obj}")
+
+    def perform_update(self, serializer):
+        obj = serializer.save()
+        audit(self.request, "UPDATE", "configuration", f"Hero slide: {obj}")
+
+    def perform_destroy(self, instance):
+        label = str(instance)
+        instance.delete()
+        audit(self.request, "DELETE", "configuration", f"Hero slide: {label}")

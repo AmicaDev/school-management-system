@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api, errorMessage, fieldErrors, items } from '../services/api'
-import { Alert, Empty, ErrorState, Modal, Skeleton, Table } from '../components/ui'
+import { emitToast } from '../contexts/AppContext'
+import { Alert, ConfirmModal, Empty, ErrorState, MobileHeaderMenu, Modal, OverflowMenu, PromptModal, SaveButton, Skeleton, Table } from '../components/ui'
 
 /** Options for select fields: static array of [value,label] or {endpoint,label,value}. */
 function useOptions(field) {
@@ -33,12 +34,12 @@ function useOptions(field) {
   return result
 }
 
-function FilterSelect({ filter, value, onChange }) {
+function FilterSelect({ filter, value, onChange, fullWidth = false }) {
   const { opts } = useOptions(filter)
   return (
     <select
       className="input"
-      style={{ width: 'auto' }}
+      style={{ width: fullWidth ? '100%' : 'auto' }}
       value={value ?? ''}
       aria-label={filter.label}
       onChange={(e) => onChange(e.target.value)}
@@ -73,7 +74,7 @@ function Field({ f, value, error, onChange }) {
       {selectedOptions.length > 0 && <div className="row">{selectedOptions.map(([option, label]) => <span className="badge" key={option}>{label}</span>)}</div>}
       {pickerOpen && <Modal title={`Choose ${f.label.toLowerCase()}`} onClose={() => setPickerOpen(false)} wide>
         <div className="field"><label htmlFor={`${id}-search`}>Search registered records</label><input id={`${id}-search`} autoFocus className="input" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Type a name to filter…" /></div>
-        <div className="stack" style={{ maxHeight: 'min(50vh, 420px)', overflowY: 'auto' }}>
+        <div className="stack no-scrollbar" style={{ maxHeight: 'min(50vh, 420px)', overflowY: 'auto' }}>
           {visible.map(([option, label]) => {
             const checked = selected.includes(String(option))
             return <label key={option} className="row" style={{ justifyContent: 'flex-start', padding: 10, border: '1px solid var(--border)', borderRadius: 10, cursor: 'pointer' }}>
@@ -112,16 +113,24 @@ function FormModal({ cfg, record, onClose, onSaved }) {
   const editing = !!record
   const [values, setValues] = useState(() => Object.fromEntries(cfg.fields.map((f) => [f.name, record ? (record[f.name] ?? (f.type === 'multiselect' || f.type === 'checkboxes' ? [] : '')) : (f.default ?? (f.type === 'multiselect' || f.type === 'checkboxes' ? [] : f.type === 'checkbox' ? false : ''))])))
   const [errors, setErrors] = useState({})
-  const [saving, setSaving] = useState(false)
+  const [saveState, setSaveState] = useState('idle') // idle | saving | saved | error
   const [msg, setMsg] = useState('')
+  const [msgKind, setMsgKind] = useState('error')
 
   const submit = async (e) => {
     e.preventDefault()
     const local = {}
     cfg.fields.forEach((f) => { if (f.required && !(editing && f.type === 'password') && (values[f.name] === '' || values[f.name] == null)) local[f.name] = 'This field is required.' })
     setErrors(local)
-    if (Object.keys(local).length) return
-    setSaving(true); setMsg('')
+    if (Object.keys(local).length) {
+      setSaveState('error')
+      setMsgKind('error')
+      setMsg('Not saved: Please fill in all required fields.')
+      emitToast('Not saved: Please fix the highlighted fields.', 'error')
+      return
+    }
+    setSaveState('saving')
+    setMsg('')
     try {
       const hasFile = cfg.fields.some((f) => f.type === 'file' && values[f.name] instanceof File)
       let body
@@ -148,20 +157,33 @@ function FormModal({ cfg, record, onClose, onSaved }) {
       }
       const url = editing ? `${cfg.endpoint}${record.id}/` : cfg.endpoint
       const res = await api({ method: editing ? 'patch' : 'post', url, data: body })
-      onSaved(res.data)
+      setSaveState('saved')
+      setMsgKind('success')
+      setMsg(`${cfg.singular ? cfg.singular.charAt(0).toUpperCase() + cfg.singular.slice(1) : 'Record'} saved successfully.`)
+      setTimeout(() => onSaved(res.data), 450)
     } catch (err) {
-      setErrors(fieldErrors(err)); setMsg(errorMessage(err))
-    } finally { setSaving(false) }
+      const errMsg = errorMessage(err) || 'Changes could not be saved.'
+      setErrors(fieldErrors(err))
+      setSaveState('error')
+      setMsgKind('error')
+      setMsg(`Not saved: ${errMsg}`)
+      emitToast(`Not saved: ${errMsg}`, 'error')
+    }
   }
 
   return (
     <Modal title={`${editing ? 'Edit' : 'New'} ${cfg.singular || cfg.title.toLowerCase()}`} onClose={onClose}>
-      <form onSubmit={submit} noValidate>
-        <Alert>{msg}</Alert>
-        {cfg.fields.map((f) => <Field key={f.name} f={f} value={values[f.name]} error={errors[f.name]} onChange={(v) => setValues((s) => ({ ...s, [f.name]: v }))} />)}
-        <div className="row" style={{ justifyContent: 'flex-end' }}>
-          <button type="button" className="btn" onClick={onClose}>Cancel</button>
-          <button className="btn primary" disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
+      <form onSubmit={submit} noValidate className="stack" style={{ gap: 4 }}>
+        <Alert kind={msgKind}>{msg}</Alert>
+        {cfg.fields.map((f) => <Field key={f.name} f={f} value={values[f.name]} error={errors[f.name]} onChange={(v) => { setValues((s) => ({ ...s, [f.name]: v })); if (saveState !== 'idle') setSaveState('idle') }} />)}
+        <div className="row" style={{ justifyContent: 'flex-end', gap: 10, marginTop: 12 }}>
+          <button type="button" className="btn" onClick={onClose} disabled={saveState === 'saving'}>Cancel</button>
+          <SaveButton
+            state={saveState}
+            idleLabel={editing ? 'Save Changes' : `Add ${cfg.singular || 'Record'}`}
+            savedLabel="✓ Saved"
+            errorLabel="✕ Not Saved — Retry"
+          />
         </div>
       </form>
     </Modal>
@@ -172,7 +194,7 @@ function FormModal({ cfg, record, onClose, onSaved }) {
  * Generic list + create/edit page driven by a config object (see resources.js).
  * cfg: {title, endpoint, columns, fields, readOnly, removeLabel, filters, search, ordering, rowActions(row, reload)}
  */
-export default function ResourcePage({ cfg, embedded }) {
+export default function ResourcePage({ cfg, embedded, overflowActions = [], disableMobileMenu = false }) {
   const [sp, setSp] = useSearchParams()
   const [rows, setRows] = useState([])
   const [count, setCount] = useState(0)
@@ -183,6 +205,9 @@ export default function ResourcePage({ cfg, embedded }) {
   const [form, setForm] = useState(null)
   const [notice, setNotice] = useState('')
   const [noticeKind, setNoticeKind] = useState('info')
+  const [confirmRemoveRow, setConfirmRemoveRow] = useState(null)
+  const [permDeleteRow, setPermDeleteRow] = useState(null)
+  const [singleBusy, setSingleBusy] = useState(false)
   const pageSize = 25
 
   // Bulk selection state
@@ -270,18 +295,29 @@ export default function ResourcePage({ cfg, embedded }) {
     setSelectAllMatching(false)
   }
 
-  // Single row actions
-  const remove = async (row) => {
-    if (!window.confirm(`${cfg.removeLabel || 'Archive'} this record?`)) return
+  // Single row actions (in-app confirmation dialogs, no native alert/confirm/prompt)
+  const remove = (row) => setConfirmRemoveRow(row)
+
+  const executeRemove = async () => {
+    if (!confirmRemoveRow) return
+    setSingleBusy(true)
     try {
-      await api.delete(`${cfg.endpoint}${row.id}/`)
+      await api.delete(`${cfg.endpoint}${confirmRemoveRow.id}/`)
+      const msg = `${cfg.removeLabel || 'Archived'} successfully.`
       setNoticeKind('success')
-      setNotice(`${cfg.removeLabel || 'Archived'} successfully.`)
+      setNotice(msg)
+      emitToast(msg, 'success')
+      setConfirmRemoveRow(null)
       clearSelection()
       load()
     } catch (e) {
+      const msg = errorMessage(e)
       setNoticeKind('error')
-      setNotice(errorMessage(e))
+      setNotice(msg)
+      emitToast(msg, 'error')
+      setConfirmRemoveRow(null)
+    } finally {
+      setSingleBusy(false)
     }
   }
 
@@ -290,35 +326,48 @@ export default function ResourcePage({ cfg, embedded }) {
       await api.post(`${cfg.endpoint}${row.id}/restore/`)
       setNoticeKind('success')
       setNotice('Record restored successfully.')
+      emitToast('Record restored successfully.', 'success')
       clearSelection()
       load()
     } catch (e) {
+      const msg = errorMessage(e)
       setNoticeKind('error')
-      setNotice(errorMessage(e))
+      setNotice(msg)
+      emitToast(msg, 'error')
     }
   }
 
-  const permanentlyDelete = async (row) => {
+  const permanentlyDelete = (row) => {
     if (row.role === 'ADMIN') {
-      alert('Administrator accounts cannot be permanently deleted.')
+      emitToast('Administrator accounts cannot be permanently deleted.', 'error')
       return
     }
-    const phrase = window.prompt(
-      `Permanent deletion cannot be undone. To permanently delete this record, type DELETE PERMANENTLY below:`
-    )
-    if (phrase !== 'DELETE PERMANENTLY') {
-      if (phrase !== null) alert('Deletion cancelled: confirmation phrase did not match.')
+    if (cfg.canDeleteParentOnly && row.role !== 'PARENT') {
+      emitToast('Only Parent accounts can be permanently deleted from Account Management.', 'warning')
       return
     }
+    setPermDeleteRow(row)
+  }
+
+  const executePermanentDelete = async () => {
+    if (!permDeleteRow) return
+    setSingleBusy(true)
     try {
-      await api.delete(`${cfg.endpoint}${row.id}/permanent-delete/`)
+      await api.delete(`${cfg.endpoint}${permDeleteRow.id}/permanent-delete/`)
       setNoticeKind('success')
       setNotice('Record permanently deleted.')
+      emitToast('Record permanently deleted.', 'success')
+      setPermDeleteRow(null)
       clearSelection()
       load()
     } catch (e) {
+      const msg = errorMessage(e)
       setNoticeKind('error')
-      setNotice(errorMessage(e))
+      setNotice(msg)
+      emitToast(msg, 'error')
+      setPermDeleteRow(null)
+    } finally {
+      setSingleBusy(false)
     }
   }
 
@@ -391,6 +440,13 @@ export default function ResourcePage({ cfg, embedded }) {
     )
   }] : []
 
+  const canShowPermDelete = (r) => {
+    if (!cfg.canPermanentDelete) return false
+    if (r.role === 'ADMIN') return false
+    if (cfg.canDeleteParentOnly) return r.role === 'PARENT'
+    return true
+  }
+
   const actionCol = (cfg.readOnly && !cfg.rowActions && !cfg.recycleBin) ? [] : [{
     key: '_a',
     label: '',
@@ -400,14 +456,16 @@ export default function ResourcePage({ cfg, embedded }) {
         {cfg.recycleBin && (
           <>
             <button className="btn sm" onClick={() => restore(r)}>Restore</button>
-            {r.role !== 'ADMIN' && <button className="btn sm danger" onClick={() => permanentlyDelete(r)}>Delete permanently</button>}
+            {r.role !== 'ADMIN' && (!cfg.canDeleteParentOnly || r.role === 'PARENT') && <button className="btn sm danger" onClick={() => permanentlyDelete(r)}>Delete permanently</button>}
           </>
         )}
         {!cfg.readOnly && !cfg.recycleBin && isArchivedView && (
           <>
             <button className="btn sm success" onClick={() => restore(r)}>Restore</button>
-            {cfg.canPermanentDelete && r.role !== 'ADMIN' && (
-              <button className="btn sm danger" title="Delete permanently" onClick={() => permanentlyDelete(r)}>Delete</button>
+            {canShowPermDelete(r) && (
+              <button className="btn sm danger" title="Delete permanently" onClick={() => permanentlyDelete(r)}>
+                {cfg.canDeleteParentOnly ? 'Delete Account' : 'Delete'}
+              </button>
             )}
           </>
         )}
@@ -417,8 +475,10 @@ export default function ResourcePage({ cfg, embedded }) {
             {!cfg.noRemove && (
               <button className="btn sm danger" onClick={() => remove(r)}>{cfg.removeLabel || 'Archive'}</button>
             )}
-            {cfg.canPermanentDelete && r.role !== 'ADMIN' && (
-              <button className="btn sm danger" title="Delete permanently" onClick={() => permanentlyDelete(r)}>Delete</button>
+            {canShowPermDelete(r) && (
+              <button className="btn sm danger" title="Delete permanently" onClick={() => permanentlyDelete(r)}>
+                {cfg.canDeleteParentOnly ? 'Delete Account' : 'Delete'}
+              </button>
             )}
           </>
         )}
@@ -426,13 +486,48 @@ export default function ResourcePage({ cfg, embedded }) {
     )
   }]
 
+  const mergedOverflow = [
+    ...(cfg.overflowActions || []),
+    ...overflowActions,
+    { divider: (cfg.overflowActions?.length || overflowActions.length) > 0 },
+    { label: 'Refresh list', icon: '↻', onClick: load },
+  ].filter((item, idx, arr) => !(item.divider && (idx === 0 || idx === arr.length - 1 || !item.divider === false && arr[idx - 1]?.divider)))
+
+  const hasFiltersDef = (cfg.filters || []).length > 0
+  const hasActiveFilters = Object.values(filters).some((v) => v !== '' && v != null)
+  const resetFilters = () => {
+    setFilters({})
+    setPage(1)
+    clearSelection()
+  }
+
   const columns = [...bulkCol, ...cfg.columns, ...actionCol]
 
   return (
     <section className="panel">
+      {!disableMobileMenu && (
+        <MobileHeaderMenu
+          title={`${cfg.title} — Options`}
+          filters={hasFiltersDef ? (cfg.filters || []).map((f) => (
+            <label key={f.name} className="field" style={{ marginBottom: 0 }}>
+              <span>{f.label}</span>
+              <FilterSelect
+                filter={f}
+                value={filters[f.name]}
+                onChange={(val) => handleFilterChange(f.name, val)}
+                fullWidth
+              />
+            </label>
+          )) : null}
+          hasActiveFilters={hasActiveFilters}
+          onResetFilters={hasFiltersDef ? resetFilters : undefined}
+          items={mergedOverflow}
+          ariaLabel={`${cfg.title} filters and actions`}
+        />
+      )}
       <div className="panel-head">
         <h2>{cfg.title}</h2>
-        <div className="row">
+        <div className="row" style={{ gap: 8 }}>
           {cfg.search !== false && (
             <input
               className="input"
@@ -443,15 +538,20 @@ export default function ResourcePage({ cfg, embedded }) {
               aria-label={`Search ${cfg.title}`}
             />
           )}
-          {(cfg.filters || []).map((f) => (
-            <FilterSelect
-              key={f.name}
-              filter={f}
-              value={filters[f.name]}
-              onChange={(val) => handleFilterChange(f.name, val)}
-            />
-          ))}
-          {!cfg.readOnly && <button className="btn primary" onClick={() => setForm({})}>+ New</button>}
+          <div className="desktop-only-control">
+            {(cfg.filters || []).map((f) => (
+              <FilterSelect
+                key={f.name}
+                filter={f}
+                value={filters[f.name]}
+                onChange={(val) => handleFilterChange(f.name, val)}
+              />
+            ))}
+          </div>
+          {!cfg.readOnly && <button className="btn save-green" onClick={() => setForm({})}>+ New</button>}
+          <div className="desktop-only-control">
+            <OverflowMenu items={mergedOverflow} ariaLabel={`${cfg.title} actions`} />
+          </div>
         </div>
       </div>
 
@@ -466,12 +566,11 @@ export default function ResourcePage({ cfg, embedded }) {
         <div
           className="row spread"
           style={{
-            background: 'var(--surface-raised, #f0f4f8)',
-            padding: '8px 16px',
-            borderRadius: 8,
-            marginBottom: 10,
-            fontSize: 13,
-            border: '1px solid var(--border)'
+            background: 'var(--surface-2)',
+            padding: '10px 16px',
+            borderRadius: 12,
+            marginBottom: 12,
+            fontSize: 13
           }}
         >
           {selectAllMatching ? (
@@ -495,13 +594,12 @@ export default function ResourcePage({ cfg, embedded }) {
           className="row spread"
           style={{
             position: 'sticky',
-            top: 60,
+            top: 68,
             zIndex: 10,
             background: 'var(--surface)',
             padding: '10px 16px',
-            border: '1px solid var(--border)',
-            borderRadius: 12,
-            boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
+            borderRadius: 14,
+            boxShadow: 'var(--shadow-2)',
             marginBottom: 12
           }}
           role="region"
@@ -598,23 +696,47 @@ export default function ResourcePage({ cfg, embedded }) {
             const isEditing = Boolean(form.id)
             setForm(null)
             const nameLabel = savedData?.full_name || savedData?.name || ''
+            let savedMsg
             if (cfg.singular === 'student') {
               const streamInfo = savedData?.stream_label ? ` (${savedData.stream_label})` : ''
-              setNoticeKind('success')
-              setNotice(`Student ${nameLabel}${streamInfo} ${isEditing ? 'updated' : 'registered'} successfully.`)
+              savedMsg = `Student ${nameLabel}${streamInfo} ${isEditing ? 'updated' : 'registered'} successfully.`
             } else if (cfg.singular === 'teacher') {
-              setNoticeKind('success')
-              if (savedData?.signin_code) {
-                setNotice(`Teacher ${nameLabel} ${isEditing ? 'updated' : 'registered'} successfully. Teacher sign-in code: ${savedData.signin_code} — please share this code with the teacher.`)
-              } else {
-                setNotice(`Teacher ${nameLabel} ${isEditing ? 'updated' : 'registered'} successfully.`)
-              }
+              savedMsg = savedData?.signin_code
+                ? `Teacher ${nameLabel} ${isEditing ? 'updated' : 'registered'} successfully. Teacher sign-in code: ${savedData.signin_code} — please share this code with the teacher.`
+                : `Teacher ${nameLabel} ${isEditing ? 'updated' : 'registered'} successfully.`
             } else {
-              setNoticeKind('success')
-              setNotice(`${cfg.singular ? cfg.singular.charAt(0).toUpperCase() + cfg.singular.slice(1) : 'Record'} ${isEditing ? 'updated' : 'saved'} successfully.`)
+              savedMsg = `${cfg.singular ? cfg.singular.charAt(0).toUpperCase() + cfg.singular.slice(1) : 'Record'} ${isEditing ? 'updated' : 'saved'} successfully.`
             }
+            setNoticeKind('success')
+            setNotice(savedMsg)
+            emitToast(savedMsg, 'success')
             load()
           }}
+        />
+      )}
+
+      {/* Single Row Confirm Modals (replaces native confirm/prompt) */}
+      {confirmRemoveRow && (
+        <ConfirmModal
+          title={`${cfg.removeLabel || 'Archive'} ${cfg.singular || 'record'}`}
+          message={`Are you sure you want to ${(cfg.removeLabel || 'archive').toLowerCase()} "${confirmRemoveRow.full_name || confirmRemoveRow.name || confirmRemoveRow.username || `#${confirmRemoveRow.id}`}"?`}
+          confirmLabel={cfg.removeLabel || 'Archive'}
+          danger
+          busy={singleBusy}
+          onConfirm={executeRemove}
+          onClose={() => setConfirmRemoveRow(null)}
+        />
+      )}
+
+      {permDeleteRow && (
+        <PromptModal
+          title="Confirm Permanent Deletion"
+          message={`Permanent deletion cannot be undone. This will permanently delete "${permDeleteRow.full_name || permDeleteRow.name || permDeleteRow.username || `#${permDeleteRow.id}`}".`}
+          confirmPhrase="DELETE PERMANENTLY"
+          confirmLabel="Delete permanently"
+          busy={singleBusy}
+          onConfirm={executePermanentDelete}
+          onClose={() => setPermDeleteRow(null)}
         />
       )}
 

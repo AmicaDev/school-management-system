@@ -136,9 +136,9 @@ def build_report_card(student, term, is_mid_term=False):
         except Exception:
             pass
     if not logo_file_path:
-        kiyingi_logo_path = settings.MEDIA_ROOT / "school" / "kiyingi_logo.png"
-        if os.path.exists(kiyingi_logo_path):
-            logo_file_path = str(kiyingi_logo_path)
+        school_logo_path = settings.MEDIA_ROOT / "school" / "school_logo.png"
+        if os.path.exists(school_logo_path):
+            logo_file_path = str(school_logo_path)
 
     logo_img = None
     if logo_file_path:
@@ -173,11 +173,11 @@ def build_report_card(student, term, is_mid_term=False):
 
     if not is_a_level:
         center_html = (
-            f"<font size='10.5'><b>KIYINGI MEMORIAL SECONDARY SCHOOL</b></font><br/>"
-            f"<font size='7.5'><b>3KM ALONG WABUSAANA-KYAMBOGO ROAD FROM KAKOOGE TOWNSHIP</b></font><br/>"
+            f"<font size='10.5'><b>SCHOOL MANAGEMENT SYSTEM</b></font><br/>"
+            f"<font size='7.5'><b>ADDRESS OF THE SCHOOL</b></font><br/>"
             f"<font size='7.5'><b>P.O.BOX KAMPALA UGANDA &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </b>"
-            f"<font color='#0066cc'><u><b>TEL:0772511555/0701511555</b></u></font></font><br/>"
-            f"<font size='8'><b>**Search for wisdom**</b></font><br/>"
+            f"<font color='#0066cc'><u><b>TEL:Your school contact</b></u></font></font><br/>"
+            f"<font size='8'><b>**The school Motto**</b></font><br/>"
             f"<font size='8.5'><b><u>END OF TERM {term.name.upper()} ASSESSMENT REPORT CARD {term.year.name}</u></b></font>"
         )
         center_p = Paragraph(center_html, school_sub_style)
@@ -196,12 +196,13 @@ def build_report_card(student, term, is_mid_term=False):
         el.append(Spacer(1, 1.5 * mm))
     else:
         center_html = (
-            f"<font size='10.5'><b>KIYINGI MEMORIAL SECONDARY SCHOOL</b></font><br/>"
-            f"<font size='7.5'><b>3KM ALONG WABUSAANA-KYAMBOGO ROAD FROM KAKOOGE TOWNSHIP</b></font><br/>"
-            f"<font size='7.5'><b>P.O.BOX KAMPALA UGANDA &nbsp;&nbsp;&nbsp;&nbsp; </b>"
-            f"<font color='#0070c0'><u><b>TEL:0772511555/0701511555</b></u></font></font><br/>"
-            f"<font size='8'><b>**Search for wisdom**</b></font>"
-        )
+                    f"<font size='10.5'><b>SCHOOL MANAGEMENT SYSTEM</b></font><br/>"
+                    f"<font size='7.5'><b>ADDRESS OF THE SCHOOL</b></font><br/>"
+                    f"<font size='7.5'><b>P.O.BOX KAMPALA UGANDA &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </b>"
+                    f"<font color='#0066cc'><u><b>TEL:Your school contact</b></u></font></font><br/>"
+                    f"<font size='8'><b>**The school Motto**</b></font><br/>"
+                    f"<font size='8.5'><b><u>END OF TERM {term.name.upper()} ASSESSMENT REPORT CARD {term.year.name}</u></b></font>"
+                )
         center_p = Paragraph(center_html, school_sub_style)
         header_table = Table([[logo_img, center_p]], colWidths=[26 * mm, 162 * mm])
         header_table.setStyle(

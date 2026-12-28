@@ -1,10 +1,21 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { api, errorMessage } from '../services/api'
+import { errorMessage } from '../services/api'
 import { useAuth } from '../contexts/AuthContext'
 import { Alert } from '../components/ui'
-import badgeImg from '../assets/IMG-20261010-WA0012.jpg'
-import coatImg from '../assets/Coat Of arm.png'
+import AuthLayout from '../components/AuthLayout'
+
+function EyeToggle({ show, onToggle }) {
+  return (
+    <button type="button" className="pw-eye" onClick={onToggle} aria-label={show ? 'Hide password' : 'Show password'} aria-pressed={show}>
+      {show ? (
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" /><line x1="1" y1="1" x2="23" y2="23" /></svg>
+      ) : (
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
+      )}
+    </button>
+  )
+}
 
 export default function BursarLogin() {
   const { login, logout } = useAuth()
@@ -34,99 +45,54 @@ export default function BursarLogin() {
   }
 
   return (
-    <div className="auth-wrap">
-      <div className="auth-stripes top" aria-hidden="true">
-        <span className="stripe s-black" />
-        <span className="stripe s-yellow" />
-        <span className="stripe s-red" />
-      </div>
+    <AuthLayout
+      title="Bursar Portal Login"
+      subtitle="Enter your bursar credentials to access fee collections, accounts, and official receipts."
+    >
+      {err && <Alert kind="error">{err}</Alert>}
 
-      <aside className="auth-side" style={{ background: '#0e3a24' }}>
-        <div className="auth-emblem" aria-hidden="true">
-          <img src={badgeImg} alt="School Badge" />
+      <form onSubmit={handleSubmit} className="auth-form">
+        <div className="field">
+          <label htmlFor="bursar-username">Username or Email *</label>
+          <input
+            id="bursar-username"
+            className="input auth-input"
+            autoComplete="username"
+            required
+            autoFocus
+            value={f.username}
+            onChange={(e) => setF({ ...f, username: e.target.value })}
+            placeholder="bursar_username"
+          />
         </div>
-        <div className="auth-banner" style={{ color: '#85e3a8' }}>
-          ACCOUNTS & CASH OFFICE
-        </div>
-        <small className="auth-roles" style={{ color: '#a3cfbb' }}>
-          BURSAR & FINANCE PORTAL
-        </small>
-      </aside>
 
-      <main className="auth-main">
-        <div className="auth-watermark" style={{ backgroundImage: `url(${coatImg})` }} aria-hidden="true" />
-        <div className="auth-card stack" style={{ maxWidth: 440 }}>
-          <div style={{ textAlign: 'center', marginBottom: 12 }}>
-            <span style={{ fontSize: 32 }}>💳</span>
-            <h1 style={{ margin: '8px 0 4px 0' }}>Bursar Portal Login</h1>
-            <p className="muted" style={{ fontSize: 13 }}>
-              Enter your bursar credentials to access fee collections, accounts, and official receipts.
-            </p>
-          </div>
-
-          {err && <Alert kind="error">{err}</Alert>}
-
-          <form onSubmit={handleSubmit} className="stack" style={{ gap: 14 }}>
-            <div className="field">
-              <label htmlFor="bursar-username">Username or Email *</label>
-              <input
-                id="bursar-username"
-                className="input"
-                autoComplete="username"
-                required
-                autoFocus
-                value={f.username}
-                onChange={(e) => setF({ ...f, username: e.target.value })}
-                placeholder="bursar_username"
-              />
-            </div>
-
-            <div className="field">
-              <label htmlFor="bursar-password">Password *</label>
-              <div className="pw-input-wrap">
-                <input
-                  id="bursar-password"
-                  className="input"
-                  type={showPw ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  required
-                  value={f.password}
-                  onChange={(e) => setF({ ...f, password: e.target.value })}
-                  placeholder="••••••••"
-                />
-                <button
-                  type="button"
-                  className="pw-eye"
-                  onClick={() => setShowPw((s) => !s)}
-                  aria-label={showPw ? 'Hide password' : 'Show password'}
-                >
-                  {showPw ? '👁️' : '🙈'}
-                </button>
-              </div>
-            </div>
-
-            <button className="btn primary block lg" type="submit" disabled={busy}>
-              {busy ? 'Authenticating…' : 'Sign In to Finance Portal'}
-            </button>
-          </form>
-
-          <div className="row spread" style={{ marginTop: 16, fontSize: 13, borderTop: '1px solid var(--border)', paddingTop: 14 }}>
-            <Link to="/login" className="muted">
-              ← Main School Login
-            </Link>
-            <Link to="/forgot-password" className="muted">
-              Forgot password?
-            </Link>
+        <div className="field">
+          <label htmlFor="bursar-password">Password *</label>
+          <div className="pw-wrap">
+            <input
+              id="bursar-password"
+              className="input auth-input"
+              type={showPw ? 'text' : 'password'}
+              autoComplete="current-password"
+              required
+              value={f.password}
+              onChange={(e) => setF({ ...f, password: e.target.value })}
+              placeholder="••••••••"
+            />
+            <EyeToggle show={showPw} onToggle={() => setShowPw((s) => !s)} />
           </div>
         </div>
-      </main>
 
-      <div className="auth-stripes bottom" aria-hidden="true">
-        <span className="stripe s-black" />
-        <span className="stripe s-yellow" />
-        <span className="stripe s-red" />
-      </div>
-    </div>
+        <button className="btn primary auth-btn" type="submit" disabled={busy}>
+          {busy ? 'Authenticating…' : 'Sign In to Finance Portal'}
+        </button>
+      </form>
+
+      <p className="auth-links">
+        <Link to="/login">← Main School Login</Link>
+        <span className="auth-dot-sep" aria-hidden="true">·</span>
+        <Link to="/forgot-password">Forgot password?</Link>
+      </p>
+    </AuthLayout>
   )
 }
-

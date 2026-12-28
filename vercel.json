@@ -7,11 +7,11 @@
   "routes": [
     {
       "src": "^/api/v1/(.*)$",
-      "dest": "https://school-api-67oy.onrender.com/api/v1/$1"
+      "dest": "https://YOUR_BACKEND_HOST/api/v1/$1"
     },
     {
       "src": "^/media/(.*)$",
-      "dest": "https://school-api-67oy.onrender.com/media/$1"
+      "dest": "https://YOUR_BACKEND_HOST/media/$1"
     }
   ],
   "rewrites": [

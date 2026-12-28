@@ -157,7 +157,7 @@ export const R = {
     fields: [{ name: 'title', label: 'Title', required: true }, { name: 'kind', label: 'Type', type: 'select', required: true, default: 'EVENT', options: [['EVENT', 'School event'], ['MEETING', 'Meeting'], ['EXAM', 'Examination schedule'], ['ACADEMIC', 'Academic date'], ['HOLIDAY', 'Holiday'], ['ANNOUNCEMENT', 'Announcement']] },
       { name: 'audience', label: 'Audience', type: 'select', required: true, default: 'ALL', options: [['ALL', 'Everyone'], ['TEACHER', 'Teachers'], ['PARENT', 'Parents']] },
       { name: 'start_date', label: 'Start date', type: 'date', required: true }, { name: 'end_date', label: 'End date', type: 'date' }, { name: 'description', label: 'Description', type: 'textarea' }] },
-  users: { title: 'User accounts', singular: 'user', endpoint: '/auth/users/', removeLabel: 'Deactivate', canPermanentDelete: true,
+  users: { title: 'User accounts', singular: 'user', endpoint: '/auth/users/', removeLabel: 'Deactivate', canPermanentDelete: true, canDeleteParentOnly: true,
     columns: [{ key: 'full_name', label: 'Name' }, { key: 'username', label: 'Username' }, { key: 'role', label: 'Role', render: badge('role') }, { key: 'is_active', label: 'Active', render: yes('is_active') }],
     filters: [{ name: 'role', label: 'All roles', options: [['ADMIN', 'Admin'], ['BURSAR', 'Bursar'], ['TEACHER', 'Teacher'], ['PARENT', 'Parent']] }],
     fields: [{ name: 'username', label: 'Username', required: true }, { name: 'first_name', label: 'First name' }, { name: 'last_name', label: 'Last name' }, { name: 'email', label: 'Email', type: 'email' }, { name: 'phone', label: 'Phone' },
